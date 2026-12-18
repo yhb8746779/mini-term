@@ -961,7 +961,7 @@ function sendAiTextPaste(ptyId: number, text: string): void {
  * AI pane 截图图片粘贴路径（仅用于真正的图片位图剪贴板内容）。
  *
  * Windows      → Alt+V（\x1bv）：Claude/Codex 图片粘贴专用快捷键。
- * macOS+claude → Ctrl+V（\x16）：WKWebView 剪贴板访问权限足以让 Claude 读取图片。
+ * macOS+Claude/Antigravity → Ctrl+V（\x16）。
  * macOS+codex  → Alt+V（\x1bv）：Codex on mac 需要 Alt+V，与 Windows 一致。
  * Linux        → Ctrl+V（\x16）。
  *
@@ -978,7 +978,7 @@ async function sendAiScreenshotImagePaste(ptyId: number, provider: AiProvider | 
     await enqueuePtyWrite(ptyId, '\x1bv');
   } else if (_isMacOS) {
     platform = 'mac';
-    // Codex on mac 与 Windows 一致用 Alt+V；Claude/Gemini 用 Ctrl+V
+    // Codex on mac 与 Windows 一致用 Alt+V；Claude/Antigravity 用 Ctrl+V
     if (provider === 'codex') {
       key = 'alt+v';
       await enqueuePtyWrite(ptyId, '\x1bv');
@@ -1306,9 +1306,10 @@ export async function pasteToTerminal(ptyId: number): Promise<void> {
   //
   // Code Sandbox 是例外：它提供 xclip bridge，可让 Claude Code 的图片快捷键产生
   // 原生图片块。bridge 不存在时回退到上面的路径文本。
-  // 本机 Claude/Codex 直接读取宿主机剪贴板，使用原生图片附件入口。
+  // 本机 Claude/Codex/Antigravity 直接读取宿主机剪贴板，使用原生图片附件入口。
   // Gemini 保留路径策略；SSH 沙箱保留 PNG 规范化、xclip bridge 和远端路径回退。
-  const usesImagePathPaste = transport !== 'local' || (_isMacOS && isAiPane && provider !== 'codex' && provider !== 'claude');
+  const supportsMacImagePaste = provider === 'codex' || provider === 'claude' || provider === 'antigravity';
+  const usesImagePathPaste = transport !== 'local' || (_isMacOS && isAiPane && !supportsMacImagePaste);
 
   // 诊断：AI pane 身份判定（文档 §5.2）
   if (TERM_DEBUG) {

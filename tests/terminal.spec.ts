@@ -94,13 +94,6 @@ test('WeChat image hidden by WebKit is detected through the native clipboard fal
   expect(await commands(page)).toContain('plugin:clipboard-manager|read_image');
 });
 
-test('local Claude pastes screenshot as a native image shortcut', async ({ page }) => {
-  await boot(page);
-  await paste(page, 'claude');
-  await expect.poll(() => writes(page)).toEqual(['\x16']);
-  expect(await commands(page)).not.toContain('save_clipboard_rgba_image_for_path_paste');
-});
-
 for (const kind of ['image', 'file']) {
   test(`SSH Claude ${kind}: PNG normalization precedes native bridge shortcut`, async ({ page }) => {
     await boot(page, { transport: 'ssh', kind, paths: kind === 'file' ? ['/pictures/test.png'] : [] });
@@ -133,7 +126,7 @@ test('failed SSH upload never injects an unreadable local path', async ({ page }
   expect(await writes(page)).toEqual([]);
 });
 
-for (const provider of ['codex', 'claude']) {
+for (const provider of ['codex', 'claude', 'antigravity']) {
   test(`${provider}: plain text remains bracketed paste`, async ({ page }) => {
     await boot(page, { kind: 'text' });
     await paste(page, provider);
@@ -305,7 +298,7 @@ test.describe('Windows regression', () => {
     });
   }
 
-  for (const provider of ['codex', 'claude']) {
+  for (const provider of ['codex', 'claude', 'antigravity']) {
     test(`${provider} local screenshot keeps Alt+V`, async ({ page }) => {
       await boot(page);
       await paste(page, provider);
@@ -341,18 +334,22 @@ test.describe('Windows regression', () => {
   });
 });
 
-for (const kind of ['file', 'wechat']) {
-  test(`local Claude ${kind} uses native image paste without a path prompt`, async ({ page }) => {
-    await boot(page, { kind, paths: kind === 'file' ? ['/pictures/test.png'] : [] });
-    await paste(page, 'claude');
-    await expect.poll(() => writes(page)).toEqual(['\x16']);
-    const calls = await commands(page);
-    expect(calls).not.toContain('save_clipboard_rgba_image_for_path_paste');
-    expect(calls).not.toContain('probe_ssh_clipboard_bridge');
-    if (kind === 'file') {
-      expect(calls.indexOf('load_image_to_clipboard')).toBeLessThan(calls.indexOf('write_pty'));
-    }
-  });
+for (const provider of ['claude', 'antigravity']) {
+  for (const kind of ['image', 'file', 'wechat']) {
+    test(`local ${provider} ${kind} uses native image paste without a path prompt`, async ({ page }) => {
+      await boot(page, { kind, paths: kind === 'file' ? ['/pictures/test.png'] : [] });
+      await paste(page, provider);
+      await expect.poll(() => writes(page)).toEqual(['\x16']);
+      const calls = await commands(page);
+      expect(calls).not.toContain('save_clipboard_rgba_image_for_path_paste');
+      expect(calls).not.toContain('copy_image_file_for_path_paste');
+      expect(calls).not.toContain('probe_ssh_clipboard_bridge');
+      if (kind === 'file') {
+        expect(calls).toContain('load_image_to_clipboard');
+        expect(calls.indexOf('load_image_to_clipboard')).toBeLessThan(calls.indexOf('write_pty'));
+      }
+    });
+  }
 }
 
 test('local Gemini retains its image-path strategy', async ({ page }) => {
