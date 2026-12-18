@@ -3,6 +3,8 @@
 //! 提供 Tauri commands 用于一键注册/卸载 Claude Code 和 Codex 的 hook 配置，
 //! 以及获取配置片段供用户手动粘贴。
 
+mod agy;
+
 use crate::hook_server::{HookState, HookStatusInfo};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -19,6 +21,7 @@ pub struct HookSetupStatus {
     pub claude_registered: bool,
     pub codex_registered: bool,
     pub codex_feature_enabled: bool,
+    pub antigravity_registered: bool,
     pub gemini_registered: bool,
 }
 
@@ -739,7 +742,7 @@ fn unregister_gemini_hooks() -> Result<String, String> {
 
 // ─── Tauri Commands ───
 
-/// 注册 AI hooks（Claude Code + Codex + Gemini CLI）
+/// 注册 AI hooks（Claude Code + Codex + Antigravity CLI + Gemini CLI）
 #[tauri::command]
 pub fn register_ai_hooks(_app: AppHandle) -> Result<String, String> {
     let hook_path = get_hook_binary_path()?;
@@ -756,6 +759,8 @@ pub fn register_ai_hooks(_app: AppHandle) -> Result<String, String> {
         Err(e) => results.push(format!("Codex 注册失败: {}", e)),
     }
 
+    results.push(agy::update(Some(&hook_path)).unwrap_or_else(|e| format!("Antigravity 配置失败: {e}")));
+
     match register_gemini_hooks(&hook_path) {
         Ok(msg) => results.push(msg),
         Err(e) => results.push(format!("Gemini 注册失败: {}", e)),
@@ -764,7 +769,7 @@ pub fn register_ai_hooks(_app: AppHandle) -> Result<String, String> {
     Ok(results.join("\n"))
 }
 
-/// 卸载 AI hooks（Claude Code + Codex + Gemini CLI）
+/// 卸载 AI hooks（Claude Code + Codex + Antigravity CLI + Gemini CLI）
 #[tauri::command]
 pub fn unregister_ai_hooks(_app: AppHandle) -> Result<String, String> {
     let mut results = Vec::new();
@@ -778,6 +783,8 @@ pub fn unregister_ai_hooks(_app: AppHandle) -> Result<String, String> {
         Ok(msg) => results.push(msg),
         Err(e) => results.push(format!("Codex 卸载失败: {}", e)),
     }
+
+    results.push(agy::update(None).unwrap_or_else(|e| format!("Antigravity 配置失败: {e}")));
 
     match unregister_gemini_hooks() {
         Ok(msg) => results.push(msg),
@@ -849,13 +856,18 @@ pub fn get_hook_config_snippet(_app: AppHandle) -> Result<Value, String> {
         );
     }
     let remote_str = format!(
-        "# 1) 将与 MiniTerm 同版本的 miniterm-hook 安装到远端\n#    sudo install -m 0755 miniterm-hook /usr/local/bin/miniterm-hook\n# 2) 将下面 JSON 分别合并到对应配置文件。命令中的 MINITERM_REMOTE_OSC=1 会强制只发送 OSC 777 状态帧，不探测 HTTP 端口。\n\n[Claude ~/.claude/settings.json]\n{}\n\n[Codex ~/.codex/hooks.json]\n{}\n\n[Codex ~/.codex/config.toml]\n[features]\nhooks = true\n\n[Gemini ~/.gemini/settings.json]\n{}",
+        "# 1) 将与 MiniTerm 同版本的 miniterm-hook 安装到远端\n#    sudo install -m 0755 miniterm-hook /usr/local/bin/miniterm-hook\n# 2) 将下面 JSON 分别合并到对应配置文件。命令中的 MINITERM_REMOTE_OSC=1 会强制只发送 OSC 777 状态帧，不探测 HTTP 端口。\n\n[Claude ~/.claude/settings.json]\n{}\n\n[Codex ~/.codex/hooks.json]\n{}\n\n[Codex ~/.codex/config.toml]\n[features]\nhooks = true\n\n[Gemini ~/.gemini/settings.json]\n{}\n\n[Antigravity ~/.gemini/config/hooks.json]\n{}",
         serde_json::to_string_pretty(&serde_json::json!({"hooks": remote_claude_hooks})).unwrap_or_default(),
         serde_json::to_string_pretty(&serde_json::json!({"hooks": remote_codex_hooks})).unwrap_or_default(),
         serde_json::to_string_pretty(&serde_json::json!({"hooks": remote_gemini_hooks})).unwrap_or_default(),
+        serde_json::to_string_pretty(&agy::snippet(remote_hook_path, true)).unwrap_or_default(),
     );
 
     Ok(serde_json::json!({
+        "antigravity": {
+            "file": "~/.gemini/config/hooks.json",
+            "content": serde_json::to_string_pretty(&agy::snippet(&hook_path, false)).unwrap_or_default()
+        },
         "claude": {
             "file": "~/.claude/settings.json",
             "content": claude_str
@@ -908,6 +920,7 @@ pub fn get_hook_setup_status(
         claude_registered: claude_hook_registered(),
         codex_registered: codex_hook_registered(),
         codex_feature_enabled: codex_hooks_feature_enabled(),
+        antigravity_registered: agy::registered(),
         gemini_registered: gemini_hook_registered(),
     })
 }

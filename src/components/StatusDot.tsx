@@ -15,7 +15,7 @@ import type { PaneStatus, AiProvider } from '../types';
  *      - ai-thinking 用 pulse-slow 1.8s 慢呼吸（温和，表达稳态思考）
  *      - ai-awaiting-input 走 React 定时器在 base 色 ↔ WARN 黄之间切换
  *
- * 任何 provider 改色只动 PROVIDER_COLORS（实际是动 styles.css 的 4 个变量）；
+ * 任何 provider 改色只动 PROVIDER_COLORS（实际是动 styles.css 的颜色变量）；
  * 任何状态改动效只动 STATUS_OVERRIDES / STATUS_ANIMATIONS / GENERATING_BRIGHTEN。
  * 两个维度互不影响。
  */
@@ -23,6 +23,7 @@ import type { PaneStatus, AiProvider } from '../types';
 const PROVIDER_COLORS: Record<AiProvider, string> = {
   claude: 'var(--color-claude)',
   codex:  'var(--color-codex)',
+  antigravity: 'var(--color-gemini)',
   gemini: 'var(--color-gemini)',
   grok:   'var(--color-grok)',
 };

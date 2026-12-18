@@ -4,9 +4,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// Layer 3 检测的 AI CLI 命令名（与 pty.rs AI_COMMANDS 保持同步）
-const AI_SUBPROCESS_NAMES: &[&str] = &["claude", "codex", "gemini", "grok"];
-
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PtyStatusChangePayload {
@@ -314,7 +311,7 @@ fn detect_ai_from_cmdline(cmdline: &str) -> Option<&'static str> {
 /// root 本身也参与识别，以覆盖直接把 ssh.exe 作为 PTY 子进程启动的场景。
 ///
 /// 两级匹配：
-/// 1. 进程名直接匹配（claude.exe / codex.exe / gemini / grok）—— 覆盖原生二进制
+/// 1. 进程名直接匹配（claude.exe / codex.exe / agy / gemini / grok）—— 覆盖原生二进制
 /// 2. node.exe / cmd.exe / pwsh.exe 等启动器进程 + 命令行参数匹配 npm 包名 ——
 ///    覆盖 Windows 下 gemini-cli 这类"只有 node.exe 没有原生 exe"的场景
 fn inspect_process_subtree(snapshot: &[ProcEntry], root_pid: u32) -> SubtreeObservation {
@@ -356,10 +353,7 @@ fn inspect_process_subtree(snapshot: &[ProcEntry], root_pid: u32) -> SubtreeObse
                 observation.has_wsl = true;
             }
             if depth < ai_depth {
-                let candidate = AI_SUBPROCESS_NAMES
-                    .iter()
-                    .find(|&&ai| stem == ai)
-                    .map(|&ai| ai_to_static(ai))
+                let candidate = crate::pty::provider_for_executable(stem)
                     .or_else(|| {
                         // ssh.exe 的 argv 可能包含远端命令或路径，不能据此认定
                         // 主机存在 AI 子进程；远端状态只能由 PTY 数据流推断。
@@ -384,17 +378,6 @@ fn inspect_process_subtree(snapshot: &[ProcEntry], root_pid: u32) -> SubtreeObse
     observation
 }
 
-/// 把动态 &str 映射到固定 &'static str，避免 lifetime 泄漏
-fn ai_to_static(name: &str) -> &'static str {
-    match name {
-        "claude" => "claude",
-        "codex" => "codex",
-        "gemini" => "gemini",
-        "grok" => "grok",
-        _ => "unknown",
-    }
-}
-
 pub fn start_monitor(app: AppHandle, pty_manager: crate::pty::PtyManager) {
     let hook_state = app.state::<crate::hook_server::HookState>().inner().clone();
     thread::spawn(move || {
@@ -414,7 +397,7 @@ pub fn start_monitor(app: AppHandle, pty_manager: crate::pty::PtyManager) {
             // ── Layer 3：系统进程快照（每轮一次，供所有 pty 共用） ─────────
             //
             // 不依赖终端输出，直接读 OS 进程表，扫 PTY 子进程树中是否跑着
-            // claude / codex / gemini / grok。对以下场景免疫：
+            // claude / codex / agy / gemini / grok。对以下场景免疫：
             //   - codex 启动时 MCP 错误刷屏把 banner 挤出窗口
             //   - claude --resume / codex --resume 长历史回放冲掉 shell echo
             //   - 用户通过 shell wrapper、history 召回等路径启动 AI，
@@ -428,7 +411,7 @@ pub fn start_monitor(app: AppHandle, pty_manager: crate::pty::PtyManager) {
                 // 中的 AI 因不出现在宿主机进程树而被误判退出。
                 let mut hook_status = hook_state.get_effective_status(*pty_id);
                 if let Some((_, Some(provider))) = &hook_status {
-                    pty_manager.force_ai_session(*pty_id, ai_to_static(provider));
+                    pty_manager.force_ai_session(*pty_id, provider);
                 }
                 // ── Layer 2：进程级 banner 兜底检测 ──────────────────────────
                 //
@@ -684,6 +667,14 @@ mod tests {
 
     fn proc_entry(pid: u32, ppid: u32, name: &str) -> ProcEntry {
         (pid, ppid, name.to_string(), None)
+    }
+
+    #[test]
+    fn detects_antigravity_executables() {
+        for name in ["agy", "AGY.exe"] {
+            let snapshot = [proc_entry(1, 0, "zsh"), proc_entry(2, 1, name)];
+            assert_eq!(inspect_process_subtree(&snapshot, 1).ai_provider, Some("antigravity"));
+        }
     }
 
     #[test]

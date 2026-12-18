@@ -220,7 +220,7 @@ fn map_event_to_status(event: &str) -> Option<&'static str> {
     match event {
         // AI 正在积极工作（thinking 是保守起点，启发式会升级到 generating）
         "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "SubagentStart" | "PreCompact"
-        | "PostCompact"
+        | "PostCompact" | "PreInvocation" | "PostInvocation"
         // Gemini 事件：AI 进入处理流程
         | "BeforeAgent" | "BeforeToolSelection" | "BeforeTool" | "AfterModel" => {
             Some("ai-thinking")
@@ -240,19 +240,10 @@ fn normalize_provider(agent: Option<&str>) -> Option<String> {
     match agent? {
         "claude-code" | "claude" => Some("claude".into()),
         "codex" => Some("codex".into()),
+        "agy" | "antigravity" | "antigravity-cli" => Some("antigravity".into()),
         "gemini" | "gemini-cli" => Some("gemini".into()),
         "grok" => Some("grok".into()),
         _ => None,
-    }
-}
-
-fn provider_static(provider: &str) -> &'static str {
-    match provider {
-        "claude" => "claude",
-        "codex" => "codex",
-        "gemini" => "gemini",
-        "grok" => "grok",
-        _ => "unknown",
     }
 }
 
@@ -312,7 +303,7 @@ pub fn report_remote_ai_status(
         sequence,
     );
     if accepted {
-        pty_manager.force_ai_session(pty_id, provider_static(&payload.provider));
+        pty_manager.force_ai_session(pty_id, &payload.provider);
         emit_status(&app, pty_id, payload.status, Some(payload.provider));
     }
     eprintln!(
@@ -456,7 +447,7 @@ pub fn start_hook_server(app: AppHandle, hook_state: HookState) -> Result<(), St
                         provider.as_deref(),
                         app.try_state::<crate::pty::PtyManager>(),
                     ) {
-                        pty_manager.force_ai_session(pty_id, provider_static(provider));
+                        pty_manager.force_ai_session(pty_id, provider);
                     }
 
                     // 通过 Tauri event 通知前端（复用现有 pty-status-change 事件）
@@ -697,6 +688,9 @@ mod tests {
 
     #[test]
     fn intermediate_claude_events_do_not_mark_the_main_session_complete() {
+        assert_eq!(normalize_provider(Some("agy")).as_deref(), Some("antigravity"));
+        assert_eq!(map_event_to_status("PreInvocation"), Some("ai-thinking"));
+        assert_eq!(map_event_to_status("PostInvocation"), Some("ai-thinking"));
         assert_eq!(map_event_to_status("Notification"), None);
         assert_eq!(map_event_to_status("SubagentStop"), None);
         assert_eq!(map_event_to_status("Stop"), Some("ai-complete"));

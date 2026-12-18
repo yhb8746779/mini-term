@@ -8,7 +8,7 @@ import { useAppStore } from '../store';
 import { checkForUpdate, compareVersions, type ReleaseInfo } from '../utils/updateChecker';
 import { applyTheme } from '../utils/themeManager';
 import { updateAllTerminalThemes, updateAllTerminalFonts, updateAllTerminalWebgl, FONT_PRESET_OPTIONS } from '../utils/terminalCache';
-import type { CodexPermissionMode, ShellConfig, SshImageBridgeConfig } from '../types';
+import type { HookConfigSnippet, CodexPermissionMode, ShellConfig, SshImageBridgeConfig } from '../types';
 import { SshImageBridgeSelect } from './SshImageBridgeSelect';
 import { updateSshImageBridges } from '../utils/sshImageBridges';
 
@@ -986,18 +986,11 @@ function ShortcutsSettings() {
 
 // ─── HookSettings（AI Hook 集成页）───
 //
-// 让 mini-term 通过 Claude Code / Codex / Gemini CLI 官方 hook 系统接收事件，
+// 让 mini-term 通过 Claude Code / Codex / Antigravity / Gemini CLI 官方 hook 系统接收事件，
 // 实现"事件级"精确状态感知（PreToolUse → ai-thinking、Stop → ai-complete 等），
 // 取代纯启发式（spinner 检测 + 字节流活跃度）的偶尔误判和冷启动延迟。
 
-type HookProvider = 'claude' | 'codex' | 'gemini' | 'remote';
-
-interface HookSnippet {
-  claude: { file: string; content: string };
-  codex: { files: Array<{ file: string; content: string; note?: string }> };
-  gemini: { file: string; content: string };
-  remote?: { file: string; content: string };
-}
+type HookProvider = keyof HookConfigSnippet;
 
 function HookSettings() {
   const config = useAppStore((s) => s.config);
@@ -1005,7 +998,7 @@ function HookSettings() {
   const enabled = config.hookEnabled ?? false;
 
   const [status, setStatus] = useState<{ port: number; running: boolean } | null>(null);
-  const [snippet, setSnippet] = useState<HookSnippet | null>(null);
+  const [snippet, setSnippet] = useState<HookConfigSnippet | null>(null);
   const [activeTab, setActiveTab] = useState<HookProvider>('claude');
   const [pending, setPending] = useState(false);
   const [log, setLog] = useState('');
@@ -1021,7 +1014,7 @@ function HookSettings() {
 
   const refreshSnippet = useCallback(async () => {
     try {
-      const snip = await invoke<HookSnippet>('get_hook_config_snippet');
+      const snip = await invoke<HookConfigSnippet>('get_hook_config_snippet');
       setSnippet(snip);
     } catch (e) {
       setLog(`获取配置片段失败: ${String(e)}`);
@@ -1110,7 +1103,7 @@ function HookSettings() {
           <div className="flex flex-col">
             <span className="text-base text-[var(--text-primary)]">启用 AI Hook 事件接收</span>
             <span className="text-sm text-[var(--text-muted)] mt-0.5">
-              开启后绑定 127.0.0.1:23456 接收 Claude/Codex/Gemini hook 事件。Windows 首次启动会弹出防火墙授权。
+              开启后绑定 127.0.0.1:23456 接收 Claude/Codex/Antigravity/Gemini hook 事件。Windows 首次启动会弹出防火墙授权。
             </span>
           </div>
           <button
@@ -1148,7 +1141,7 @@ function HookSettings() {
             onClick={handleRegister}
             className="px-3 py-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--bg-base)] text-base hover:opacity-90 transition-opacity disabled:opacity-50"
           >
-            注册到 Claude / Codex / Gemini
+            注册到 Claude / Codex / Antigravity / Gemini
           </button>
           <button
             type="button"
@@ -1160,7 +1153,7 @@ function HookSettings() {
           </button>
         </div>
         <div className="mt-2 text-sm text-[var(--text-muted)]">
-          注册会写入 ~/.claude/settings.json、~/.codex/hooks.json、~/.gemini/settings.json，已有 hook 会被保留，仅替换 mini-term 自己的条目。
+          注册会写入 ~/.claude/settings.json、~/.codex/hooks.json、~/.gemini/config/hooks.json、~/.gemini/settings.json，已有 hook 会被保留，仅替换 mini-term 自己的条目。
         </div>
       </div>
 
@@ -1170,9 +1163,10 @@ function HookSettings() {
           <div className="text-base text-[var(--text-muted)] uppercase tracking-[0.1em] mb-2">
             手动粘贴片段（高级）
           </div>
-          <div className="flex gap-2 mb-2">
+          <div className="flex flex-wrap gap-2 mb-2">
             {tabBtn('claude', 'Claude Code')}
             {tabBtn('codex', 'Codex')}
+            {tabBtn('antigravity', 'Antigravity CLI')}
             {tabBtn('gemini', 'Gemini CLI')}
             {snippet.remote && tabBtn('remote', '远端 SSH / WSL')}
           </div>
@@ -1197,6 +1191,14 @@ function HookSettings() {
                 />
               ))}
             </div>
+          )}
+
+          {activeTab === 'antigravity' && (
+            <SnippetBlock
+              file={snippet.antigravity.file}
+              content={snippet.antigravity.content}
+              onCopy={handleCopy}
+            />
           )}
 
           {activeTab === 'gemini' && (

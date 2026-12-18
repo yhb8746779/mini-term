@@ -174,7 +174,7 @@ interface RemoteStatusPayload {
 }
 
 const REMOTE_STATUS_EVENTS = new Set([
-  'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
+  'PreInvocation', 'PostInvocation', 'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
   'Stop', 'PermissionRequest', 'Elicitation', 'Notification', 'SubagentStart',
   'SubagentStop', 'PreCompact', 'PostCompact', 'BeforeAgent',
   'BeforeToolSelection', 'BeforeTool', 'AfterModel', 'AfterAgent',
@@ -182,7 +182,7 @@ const REMOTE_STATUS_EVENTS = new Set([
 const REMOTE_STATUS_VALUES = new Set([
   'idle', 'ai-complete', 'ai-thinking', 'ai-generating', 'ai-awaiting-input',
 ]);
-const REMOTE_STATUS_PROVIDERS = new Set(['claude', 'codex', 'gemini', 'grok']);
+const REMOTE_STATUS_PROVIDERS = new Set(['claude', 'codex', 'antigravity', 'gemini', 'grok']);
 
 function parseRemoteStatusOsc(data: string): RemoteStatusPayload | null {
   if (!data.startsWith(REMOTE_STATUS_PREFIX)) return null;

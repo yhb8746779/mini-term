@@ -60,6 +60,8 @@ pub fn is_allowed_event(value: &str) -> bool {
         "SessionStart"
             | "SessionEnd"
             | "UserPromptSubmit"
+            | "PreInvocation"
+            | "PostInvocation"
             | "PreToolUse"
             | "PostToolUse"
             | "Stop"
@@ -86,7 +88,7 @@ pub fn is_allowed_status(value: &str) -> bool {
 }
 
 pub fn is_allowed_provider(value: &str) -> bool {
-    matches!(value, "claude" | "codex" | "gemini" | "grok")
+    matches!(value, "claude" | "codex" | "antigravity" | "gemini" | "grok")
 }
 
 #[allow(dead_code)]

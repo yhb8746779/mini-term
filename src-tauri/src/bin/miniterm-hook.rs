@@ -44,6 +44,13 @@ fn main() {
         serde_json::json!({})
     };
 
+    if matches!(provider_arg.as_deref(), Some("antigravity" | "agy" | "antigravity-cli")) {
+        // agy 只需空 JSON 响应。工具参数、用户消息和模型输出不转发给状态服务。
+        println!("{{}}");
+        let Some(status) = agy_status_body(&body) else { return };
+        body = status;
+    }
+
     // 注入字段
     if let Some(ref pty_id_str) = pty_id {
         if let Ok(id) = pty_id_str.parse::<u32>() {
@@ -98,6 +105,15 @@ fn main() {
     }
 }
 
+fn agy_status_body(input: &serde_json::Value) -> Option<serde_json::Value> {
+    let conversation = input.get("conversationId")?.as_str()?;
+    let root = input.get("rootConversationId").and_then(|id| id.as_str()).unwrap_or("");
+    if conversation.is_empty() || (!root.is_empty() && root != conversation) {
+        return None;
+    }
+    Some(serde_json::json!({"session_id": conversation}))
+}
+
 fn is_remote_osc_only() -> bool {
     matches!(
         std::env::var("MINITERM_REMOTE_OSC").as_deref(),
@@ -115,6 +131,7 @@ fn status_for_event(event: &str) -> Option<&'static str> {
         // 不发送状态帧，避免启动/恢复时序覆盖正在工作的状态。
         "SessionStart" => None,
         "UserPromptSubmit"
+        | "PreInvocation" | "PostInvocation"
         | "PreToolUse"
         | "PostToolUse"
         | "SubagentStart"
@@ -139,6 +156,7 @@ fn emit_remote_osc(body: &serde_json::Value, event: &str) -> TtyWriteOutcome {
         .map(|v| match v {
             "claude-code" | "claude" => "claude",
             "codex" => "codex",
+            "agy" | "antigravity" | "antigravity-cli" => "antigravity",
             "gemini" | "gemini-cli" => "gemini",
             "grok" => "grok",
             _ => "claude",
@@ -446,6 +464,19 @@ fn send_http_post(port: u16, body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agy_tracks_only_main_conversation() {
+        let mut input = serde_json::json!({"conversationId":"id", "lastUserInput":"private"});
+        assert_eq!(agy_status_body(&input), Some(serde_json::json!({"session_id":"id"})));
+        input["rootConversationId"] = serde_json::json!("id");
+        assert!(agy_status_body(&input).is_some());
+        input["rootConversationId"] = serde_json::json!("parent");
+        assert!(agy_status_body(&input).is_none());
+        for event in ["PreInvocation", "PostInvocation", "PreToolUse", "PostToolUse"] {
+            assert_eq!(status_for_event(event), Some("ai-thinking"));
+        }
+    }
 
     #[test]
     fn maps_claude_events_to_expected_statuses() {

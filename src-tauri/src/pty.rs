@@ -59,6 +59,13 @@ fn detect_provider_from_banner(raw_output: &str) -> Option<&'static str> {
         if lower.contains(">_ openai codex") {
             return Some("codex");
         }
+        // agy 1.6 的登录和工作区信任提示。仅提到产品名时不切换会话。
+        let line = lower.trim_start();
+        if line.starts_with("welcome to the antigravity cli.")
+            || line.starts_with("antigravity cli requires permission to read, edit, and execute files here.")
+        {
+            return Some("antigravity");
+        }
         // Gemini CLI (Google) 启动 banner：
         // - v0.x 新版："Gemini CLI v0.39.1" / "Gemini CLI v1.x"
         // - 旧版："Welcome to Gemini"
@@ -82,12 +89,8 @@ fn detect_provider_from_banner(raw_output: &str) -> Option<&'static str> {
 
 /// 从命令 token（已小写）中提取 AI provider 名称
 fn detect_provider_from_token(token: &str) -> Option<&'static str> {
-    for &ai in AI_COMMANDS {
-        if token == ai || token.ends_with(&format!("/{ai}")) || token.ends_with(&format!("\\{ai}")) {
-            return Some(ai);
-        }
-    }
-    None
+    let name = token.rsplit(['/', '\\']).next()?;
+    provider_for_executable(name.strip_suffix(".exe").unwrap_or(name))
 }
 
 /// 从单行（已完成 ANSI 剥离和退格处理）中检测 AI 命令并返回 provider。
@@ -113,7 +116,7 @@ fn detect_ai_provider_from_line(line: &str) -> Option<&'static str> {
         let mut words = cmd_part.split_whitespace();
         let first = words.next().unwrap_or("");
         if let Some(provider) = detect_provider_from_token(&first.to_lowercase()) {
-            if !has_non_interactive_flag(words) {
+            if !has_non_interactive_flag(provider, words) {
                 return Some(provider);
             }
         }
@@ -128,7 +131,7 @@ fn detect_ai_provider_from_line(line: &str) -> Option<&'static str> {
         let tokens: Vec<&str> = cmd_part.split_whitespace().collect();
         for (i, &tok) in tokens.iter().enumerate() {
             if let Some(provider) = detect_provider_from_token(&tok.to_lowercase()) {
-                if !has_non_interactive_flag(tokens[i + 1..].iter().copied()) {
+                if !has_non_interactive_flag(provider, tokens[i + 1..].iter().copied()) {
                     return Some(provider);
                 }
                 return None;
@@ -141,7 +144,7 @@ fn detect_ai_provider_from_line(line: &str) -> Option<&'static str> {
     let mut words = line.split_whitespace();
     let first = words.next().unwrap_or("");
     if let Some(provider) = detect_provider_from_token(&first.to_lowercase()) {
-        if !has_non_interactive_flag(words) {
+        if !has_non_interactive_flag(provider, words) {
             return Some(provider);
         }
     }
@@ -183,7 +186,17 @@ struct PtyInstance {
     child: Box<dyn Child + Send + Sync>,
 }
 
-const AI_COMMANDS: &[&str] = &["claude", "codex", "gemini", "grok"];
+/// 命令回显、直接输入和进程扫描使用相同的可执行文件名映射。
+pub(crate) fn provider_for_executable(name: &str) -> Option<&'static str> {
+    match name {
+        "agy" => Some("antigravity"),
+        "claude" => Some("claude"),
+        "codex" => Some("codex"),
+        "gemini" => Some("gemini"),
+        "grok" => Some("grok"),
+        _ => None,
+    }
+}
 
 /// 这些标志表示非交互命令（仅输出信息后退出），不应触发 AI 会话状态
 const NON_INTERACTIVE_FLAGS: &[&str] = &[
@@ -312,9 +325,21 @@ fn apply_backspaces(line: &str) -> String {
     result
 }
 
-/// 判断参数迭代器中是否包含非交互式标志（-v/--version/-h/--help/-p/--print）
-fn has_non_interactive_flag<'a>(args: impl Iterator<Item = &'a str>) -> bool {
-    args.into_iter().any(|w| NON_INTERACTIVE_FLAGS.iter().any(|&f| w == f))
+/// 过滤非交互参数和 agy 管理子命令。--prompt-interactive 仍会启动会话。
+fn has_non_interactive_flag<'a>(provider: &str, args: impl Iterator<Item = &'a str>) -> bool {
+    args.enumerate().any(|(index, arg)| {
+        if NON_INTERACTIVE_FLAGS.contains(&arg) {
+            return true;
+        }
+        if provider != "antigravity" {
+            return false;
+        }
+        matches!(arg.split('=').next(), Some("--prompt" | "--print" | "-p" | "--hub"))
+            || (index == 0 && matches!(arg,
+                        "acp" | "agent" | "agents" | "changelog" | "conversations" | "help"
+                        | "install" | "login" | "logout" | "mcp" | "mic-serve" | "models"
+                        | "plugin" | "plugins" | "remote-control" | "server" | "update" | "usage"))
+    })
 }
 
 /// 检查单行文本（已完成 ANSI 剥离和退格处理）是否含有 AI 命令的 echo。
@@ -430,7 +455,7 @@ pub struct PtyManager {
     next_id: Arc<Mutex<u32>>,
     last_output: Arc<Mutex<HashMap<u32, Instant>>>,
     ai_sessions: Arc<Mutex<HashSet<u32>>>,
-    /// 当前 AI 会话的 provider（"claude" / "codex" / "gemini"）
+    /// 当前 AI 会话的 provider
     ai_providers: Arc<Mutex<HashMap<u32, String>>>,
     /// 高可信来源（启动 banner / Hook / 子进程名 / 用户亲手键入的命令）最近一次确认的 provider。
     /// 会话标记被清掉后仍保留：SSH 面板里双 Ctrl+C 清空输入框会被当成"退出 AI"，
@@ -523,7 +548,7 @@ impl PtyManager {
     }
 
     /// Layer 3（进程级真相）：由 process_monitor 调用，一旦在 PTY 子进程树里
-    /// 发现了 AI CLI 进程（claude / codex / gemini / grok），强制建立/纠正会话。
+    /// 发现了 AI CLI 进程（claude / codex / agy / gemini / grok），强制建立/纠正会话。
     ///
     /// 与 Layer 1/2 的关系：
     /// - 不依赖终端输出，对 MCP 错误刷屏、--resume 长历史回放等场景免疫；
@@ -785,19 +810,9 @@ impl PtyManager {
                             // 非 AI 会话：检测 AI 命令启动（直接键入路径）
                             let mut words = cmd.split_whitespace();
                             let first_word = words.next().unwrap_or("");
-                            let is_ai_cmd = AI_COMMANDS.iter().any(|&ai| {
-                                first_word == ai
-                                    || first_word.ends_with(&format!("/{ai}"))
-                                    || first_word.ends_with(&format!("\\{ai}"))
-                            });
-                            // 排除带有非交互标志的命令（如 claude -v, codex --help）
-                            let has_non_interactive_flag = is_ai_cmd && words.any(|w| {
-                                NON_INTERACTIVE_FLAGS.iter().any(|&f| w == f)
-                            });
-                            if is_ai_cmd && !has_non_interactive_flag {
-                                enter_ai = true;
-                                detected_provider = detect_provider_from_token(first_word);
-                            }
+                            detected_provider = detect_provider_from_token(first_word)
+                                .filter(|provider| !has_non_interactive_flag(provider, words));
+                            enter_ai = detected_provider.is_some();
                         }
                         buf.clear();
                     }
@@ -1575,6 +1590,33 @@ mod tests {
         let mgr = PtyManager::new();
         mgr.track_input(1, "codex\r");
         assert!(mgr.is_ai_session(1));
+    }
+
+    #[test]
+    fn antigravity_command_and_echo() {
+        for cmd in ["agy", "/home/me/.local/bin/agy -c", r"C:\bin\agy.exe --conversation abc", "agy -i hello"] {
+            let mgr = PtyManager::new();
+            mgr.track_input(1, &format!("{cmd}\r"));
+            assert_eq!(mgr.get_ai_provider(1).as_deref(), Some("antigravity"));
+            assert_eq!(detect_provider_from_output(&format!("PS C:\\repo> {cmd}")), Some("antigravity"));
+        }
+        for cmd in ["agy --version", "agy --prompt=hello", "agy -p hello", "agy server run", "agy models", "echo agy", "legacy"] {
+            let mgr = PtyManager::new();
+            mgr.track_input(1, &format!("{cmd}\r"));
+            assert!(!mgr.is_ai_session(1), "{cmd}");
+            assert!(!output_contains_ai_command(cmd), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn antigravity_startup_prompts() {
+        for banner in [
+            " \x1b[1mWelcome to the Antigravity CLI.\x1b[0m You are currently not signed in.",
+            "Antigravity CLI requires permission to read, edit, and execute files here.",
+        ] {
+            assert_eq!(detect_provider_from_banner(banner), Some("antigravity"));
+        }
+        assert_eq!(detect_provider_from_banner("Migrating Gemini CLI to Antigravity CLI"), None);
     }
 
     #[test]

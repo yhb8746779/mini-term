@@ -30,7 +30,7 @@ export interface AppConfig {
   terminalFontPreset?: string;
   terminalCustomFontFamily?: string;
   codexPermissionMode: CodexPermissionMode;
-  /** Hook server 开关：开启后启动时绑定 127.0.0.1:23456 接收 Claude/Codex/Gemini hook 事件。默认 undefined（关闭）。 */
+  /** Hook server 开关：开启后启动时绑定 127.0.0.1:23456 接收 Claude/Codex/Antigravity/Gemini hook 事件。默认 undefined（关闭）。 */
   hookEnabled?: boolean;
   /** SSH 沙箱的原生图片粘贴桥接规则。 */
   sshImageBridges: SshImageBridgeConfig[];
@@ -52,6 +52,7 @@ export interface HookSetupStatus {
   claudeRegistered: boolean;
   codexRegistered: boolean;
   codexFeatureEnabled: boolean;
+  antigravityRegistered: boolean;
   geminiRegistered: boolean;
 }
 
@@ -59,6 +60,7 @@ export interface HookSetupStatus {
 export interface HookConfigSnippet {
   claude: { file: string; content: string };
   codex: { files: Array<{ file: string; content: string; note?: string }> };
+  antigravity: { file: string; content: string };
   gemini: { file: string; content: string };
   remote?: { file: string; content: string };
 }
@@ -121,7 +123,7 @@ export interface SavedProjectLayout {
 
 // === 运行时状态 ===
 
-export type AiProvider = 'claude' | 'codex' | 'gemini' | 'grok';
+export type AiProvider = 'claude' | 'codex' | 'antigravity' | 'gemini' | 'grok';
 
 export type PaneStatus = 'idle' | 'ai-complete' | 'ai-thinking' | 'ai-generating' | 'ai-awaiting-input' | 'error';
 
