@@ -95,7 +95,7 @@ export function shellTabs(trigger:HTMLButtonElement,pick:(id:string)=>void,
   document.addEventListener('touchstart',e=>{
     start=undefined
     const target=e.target as Element
-    if(e.touches.length!==1||!target.closest('section>b,.latest-output,.choose-chat'))return
+    if(e.touches.length!==1||!target.closest('section>b,.choose-chat'))return
     const t=e.touches[0]
     if(t.clientX<22||t.clientX>innerWidth-22)return
     start={x:t.clientX,y:t.clientY,id:chosen,time:e.timeStamp}

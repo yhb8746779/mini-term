@@ -13,6 +13,10 @@ export function outputText(buffer:IBuffer,limit=350){
   return lines.join('\n').trimEnd()
 }
 export function selectedText(container:HTMLElement){
+  if(container.tagName==='TEXTAREA'){
+    const field=container as HTMLTextAreaElement
+    return field.value.slice(field.selectionStart,field.selectionEnd)
+  }
   const s=window.getSelection()
   return s&&!s.isCollapsed&&container.contains(s.anchorNode)&&container.contains(s.focusNode)?s.toString():''
 }
@@ -83,12 +87,16 @@ export function directSelection(output:HTMLElement,refresh:()=>void){
     timer=setTimeout(()=>{pressing=false;if(!held())refresh()},240)
   }
   const changed=()=>{if(!output.hidden&&!held())refresh()}
+  output.addEventListener('select',changed)
+  output.addEventListener('selectionchange',changed)
   output.addEventListener('touchstart',start,{passive:true})
   output.addEventListener('touchend',end,{passive:true})
   output.addEventListener('touchcancel',end,{passive:true})
   document.addEventListener('selectionchange',changed)
   return {held,dispose(){
     clearTimeout(timer)
+    output.removeEventListener('select',changed)
+    output.removeEventListener('selectionchange',changed)
     output.removeEventListener('touchstart',start)
     output.removeEventListener('touchend',end)
     output.removeEventListener('touchcancel',end)

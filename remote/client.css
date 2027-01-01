@@ -93,3 +93,9 @@ dialog{background:#132233;color:#e5f1fb;border-radius:20px;border:1px solid #355
 .phone nav:first-of-type button{padding-inline:7px;min-width:46px}
 @media(max-width:390px){.phone nav:first-of-type button{font-size:13px;padding-inline:5px}}
 .output-copy>div:first-child button{flex:none;padding-inline:16px}
+.phone textarea.latest-output{height:49dvh;min-height:0;resize:none;opacity:1;color:#dfebf1;-webkit-text-fill-color:currentColor;font-size:16px;line-height:1.5;border:1px solid #263746;touch-action:auto;-webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
+.phone textarea.latest-output::selection{background:#3d678e;color:white}
+.output-modes{display:flex;gap:2px;padding:2px;background:#0a151e;border-radius:10px}
+.phone section>nav:first-of-type .output-modes button{min-width:42px;padding:4px 7px;background:transparent;border:0;color:#a2b6c7}
+.phone section>nav:first-of-type .output-modes button[aria-pressed=true]{background:#22504e;color:#a9ffec}
+@media(max-width:390px){.phone section>nav:first-of-type{gap:4px}.phone section>nav:first-of-type button{padding-inline:4px;min-width:40px}}

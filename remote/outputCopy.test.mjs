@@ -69,3 +69,20 @@ test('long press protects the reply before selection begins and resumes after de
  document.dispatchEvent(new Event('selectionchange'))
  assert.equal(refreshes,1)
 })
+
+import {selectedText} from './outputCopy.ts'
+test('read-only mobile response uses native text range even with a collapsed page selection',t=>{
+ globalThis.document=new EventTarget()
+ const field=Object.assign(new EventTarget(),{tagName:'TEXTAREA',value:'前文\n需要复制的回答\n后文',selectionStart:3,selectionEnd:10})
+ t.after(()=>delete globalThis.document)
+ let refreshed=0
+ const selection=directSelection(field,()=>refreshed++)
+ assert.equal(selectedText(field),'需要复制的回答')
+ assert.equal(selection.held(),true)
+ field.dispatchEvent(new Event('selectionchange'))
+ assert.equal(refreshed,0)
+ field.selectionStart=field.selectionEnd
+ field.dispatchEvent(new Event('selectionchange'))
+ assert.equal(refreshed,1)
+ selection.dispose()
+})

@@ -101,7 +101,7 @@ class View {
   touch=0
   follow=true
   resize?:ResizeObserver
-  latest?:HTMLPreElement
+  latest?:HTMLTextAreaElement
   copier?:ReturnType<typeof copyPanel>
   selection?:ReturnType<typeof directSelection>
   request=0
@@ -152,11 +152,12 @@ class View {
     const el=this.latest
     if(this.selection?.held())return
     const value=outputText(this.term.buffer.active)||'等待终端输出…'
-    if(value===el.textContent)return
+    if(value===el.value)return
     const end=el.scrollHeight-el.clientHeight-el.scrollTop<12
-    el.textContent=value
+    const top=el.scrollTop
+    el.value=value
     if(this.previousMenu)el.scrollTop=0
-    else if(end)el.scrollTop=el.scrollHeight
+    else el.scrollTop=end?el.scrollHeight:top
   }
   seq=0
   ack=0
@@ -233,26 +234,49 @@ class View {
           void this.send(data,false)
         })
       }
-      const output=this.latest=element('pre',this.root)
+      const output=this.latest=element('textarea',this.root)
+      output.readOnly=true
+      output.spellcheck=false
+      output.inputMode='none'
+      output.setAttribute('aria-label','文字视图，长按回答可选取复制')
       this.screen.after(output)
       output.className='latest-output'
       this.screen.hidden=true
       this.selection=directSelection(output,()=>this.refreshText())
       const copier=this.copier=copyPanel()
-      const toggle=button(this.controls,'终端视图',()=>{
-        output.hidden=!output.hidden
-        this.screen.hidden=!output.hidden
-        toggle.textContent=output.hidden?'文字视图':'终端视图'
+      const modes=element('div',this.controls)
+      modes.className='output-modes'
+      const reading=button(modes,'文字',()=>switchMode(true))
+      const terminal=button(modes,'终端',()=>switchMode(false))
+      const switchMode=(read:boolean)=>{
+        reading.setAttribute('aria-pressed',String(read))
+        terminal.setAttribute('aria-pressed',String(!read))
+        output.hidden=!read
+        this.screen.hidden=read
+        output.setSelectionRange(0,0)
         this.refreshText()
         this.bottom()
-      })
-      const copy=button(this.controls,'复制',()=>{
+      }
+      switchMode(true)
+      const copy=button(this.controls,'复制',async()=>{
         const selection=output.hidden?this.term.getSelection():selectedText(output)
+        if(selection){
+          try{
+            await navigator.clipboard.writeText(selection)
+            copy.textContent='已复制'
+            setTimeout(()=>{copy.textContent='复制'},1500)
+            return
+          }catch{/* Offer native selection in the snapshot when clipboard access is denied. */}
+        }
         copier.open(selection||outputText(this.term.buffer.active,Infinity),!!selection)
       })
       copy.onmousedown=e=>e.preventDefault()
     }
-    button(this.controls,'↓ 最新',()=>this.bottom())
+    button(this.controls,'↓ 最新',()=>{
+      this.latest?.setSelectionRange(0,0)
+      this.refreshText()
+      this.bottom()
+    })
     button(this.keys,'发送 ↵',()=>this.send(this.draft.value,true,true))
     button(this.keys,'仅输入',()=>this.send(this.draft.value,true))
     for(const [label,data] of Object.entries({
