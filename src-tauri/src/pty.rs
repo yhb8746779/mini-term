@@ -1,8 +1,8 @@
-use portable_pty::{native_pty_system, CommandBuilder, PtySize, MasterPty, Child};
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use crate::pty_io::{PtyInstance, find_valid_utf8_prefix_len};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::sync::mpsc;
@@ -178,12 +178,6 @@ struct PtyOutputPayload {
 struct PtyExitPayload {
     pty_id: u32,
     exit_code: i32,
-}
-
-struct PtyInstance {
-    writer: Box<dyn Write + Send>,
-    master: Box<dyn MasterPty + Send>,
-    child: Box<dyn Child + Send + Sync>,
 }
 
 /// 命令回显、直接输入和进程扫描使用相同的可执行文件名映射。
@@ -919,29 +913,6 @@ impl PtyManager {
     }
 }
 
-/// 返回 `bytes` 中最后一个完整 UTF-8 字符之后的偏移量。
-/// 用于 PTY 输出 flush 时避免在多字节字符边界截断。
-fn find_valid_utf8_prefix_len(bytes: &[u8]) -> usize {
-    let mut i = bytes.len();
-    while i > 0 {
-        i -= 1;
-        let byte = bytes[i];
-        if byte < 0x80 {
-            // ASCII，本身完整
-            return bytes.len();
-        } else if byte >= 0xC0 {
-            // 多字节序列起始字节：检查后续延续字节是否足够
-            let expected = if byte >= 0xF0 { 4 } else if byte >= 0xE0 { 3 } else { 2 };
-            if bytes.len() - i >= expected {
-                return bytes.len(); // 序列完整
-            }
-            return i; // 截断到该起始字节之前
-        }
-        // 0x80..0xBF 是延续字节，继续向前
-    }
-    i
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CodexPermissionMode {
     Inherit,
@@ -1191,35 +1162,17 @@ pub fn create_pty(
         let hook_state = app.state::<crate::hook_server::HookState>();
         hook_state.get_port()
     };
-    if hook_port != 0 {
+    if hook_port != 0 || crate::remote_lab(&app) {
         cmd.env("MINITERM_HOOK_PORT", hook_port.to_string());
     }
 
     let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
 
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let master = pair.master;
-
-    // Channel + flush 定时器实现 16ms 批量缓冲
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    let (instance, rx) = PtyInstance::attach(pair.master, child)?;
+    // Register before the flush thread can observe EOF from a short-lived child.
+    state.instances.lock().unwrap().insert(pty_id, instance);
     let instances_clone = state.instances.clone();
     let pty_id_for_reader = pty_id;
-
-    thread::spawn(move || {
-        let mut buf = [0u8; 4096];
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if tx.send(buf[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
 
     let app_flush = app.clone();
     let last_output = state.last_output.clone();
@@ -1363,15 +1316,6 @@ pub fn create_pty(
         }
     });
 
-    {
-        let mut instances = state.instances.lock().unwrap();
-        instances.insert(pty_id, PtyInstance {
-            writer,
-            master,
-            child,
-        });
-    }
-
     Ok(pty_id)
 }
 
@@ -1380,8 +1324,7 @@ pub fn write_pty(state: tauri::State<'_, PtyManager>, pty_id: u32, data: String)
     {
         let mut instances = state.instances.lock().unwrap();
         let instance = instances.get_mut(&pty_id).ok_or("PTY not found")?;
-        instance.writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
-        instance.writer.flush().map_err(|e| e.to_string())?;
+        instance.send(&data)?;
     }
     state.track_input(pty_id, &data);
     Ok(())

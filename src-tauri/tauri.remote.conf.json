@@ -1,0 +1,12 @@
+{
+  "identifier": "fun.vfuture.miniterm.remote.lab",
+  "productName": "MiniTerm Remote Lab",
+  "build": {
+    "beforeBuildCommand": "node_modules/.bin/vite build --outDir .cache/remote-desktop",
+    "frontendDist": "../.cache/remote-desktop",
+    "beforeDevCommand": "",
+    "devUrl": null
+  },
+  "app": {"windows":[{"title":"MiniTerm Remote Lab","width":1150,"height":780,"dragDropEnabled":false}]},
+  "bundle":{"targets":["app"],"externalBin":null}
+}

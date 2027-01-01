@@ -12,14 +12,59 @@ mod perf_log;
 mod search;
 mod process_monitor;
 mod pty;
+mod pty_io;
+#[cfg(all(miniterm_lab, debug_assertions, target_os = "macos"))]
+mod remote_smoke;
 mod remote_status;
+mod remote_files;
 mod ssh_upload;
 mod resource_limits;
 
 use tauri::Manager;
 
+fn remote_lab(app: &tauri::AppHandle) -> bool {
+    app.config().identifier == "fun.vfuture.miniterm.remote.lab"
+}
+
+// Enrolling a Mac enables the panel only. No socket opens until the user pairs.
+fn remote_enabled(app: &tauri::AppHandle) -> bool {
+    remote_lab(app) || (cfg!(target_os = "macos")
+        && app.config().identifier == "com.tauri-app.tauri-app"
+        && config::config_path(app).with_file_name("relay-device").is_file())
+}
+
+#[tauri::command]
+fn remote_available(app: tauri::AppHandle) -> bool {
+    remote_enabled(&app)
+}
+
+#[tauri::command]
+fn remote_relay_token(app: tauri::AppHandle) -> Result<(String, String), String> {
+    if !remote_enabled(&app) { return Err("disabled".into()); }
+    let file = config::config_path(&app).with_file_name("relay-device");
+    let read = |path| std::fs::read_to_string(path)
+        .map(|s| s.trim().to_owned()).map_err(|_| "not enrolled".to_owned());
+    Ok((read(file.with_file_name("relay-origin"))?, read(file)?))
+}
+
+#[tauri::command]
+fn remote_live_ptys(app: tauri::AppHandle, state: tauri::State<'_, pty::PtyManager>) -> Result<Vec<(u32,u32)>, String> {
+    if !remote_enabled(&app) {
+        return Err("not enrolled".into());
+    }
+    Ok(state.get_pty_ids().into_iter()
+        .filter_map(|id| state.get_child_pid(id).map(|pid| (id, pid))).collect())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(all(miniterm_lab, debug_assertions, target_os = "macos"))]
+    if context.config().identifier == "fun.vfuture.miniterm.remote.lab"
+        && std::env::args().nth(1).as_deref() == Some("--remote-smoke")
+    {
+        return remote_smoke::run();
+    }
     resource_limits::raise_file_limit();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -38,8 +83,10 @@ pub fn run() {
         .manage(search::SearchManager::new())
         .manage(hook_server::HookState::new())
         .setup(|app| {
-            clipboard::cleanup_old_clipboard_images();
-            clipboard_path::start_cleanup();
+            if !remote_lab(app.handle()) {
+                clipboard::cleanup_old_clipboard_images();
+                clipboard_path::start_cleanup();
+            }
             let handle = app.handle().clone();
             let config = crate::config::read_config(&handle);
             crate::path_access::sync_project_accesses(&handle, &config.projects);
@@ -66,6 +113,10 @@ pub fn run() {
             path_access::prepare_project_access,
             path_access::get_full_disk_access_status,
             path_access::recheck_full_disk_access,
+            remote_available,
+            remote_live_ptys,
+            remote_relay_token,
+            remote_files::remote_directory,
             pty::create_pty,
             pty::write_pty,
             pty::resize_pty,
@@ -117,6 +168,6 @@ pub fn run() {
             hook_server::toggle_hook_server,
             hook_server::report_remote_ai_status,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

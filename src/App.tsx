@@ -195,7 +195,7 @@ export function App() {
     && !!hookSetupStatus?.claudeRegistered
     && !!hookSetupStatus?.codexRegistered
     && !!hookSetupStatus?.codexFeatureEnabled;
-  const showHookBanner = configLoaded
+  const showHookBanner = import.meta.env.VITE_MINITERM_REMOTE !== '1' && configLoaded
     && !hookNoticeDismissed
     && !hookMonitoringReady;
 

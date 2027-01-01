@@ -12,7 +12,7 @@ use std::path::PathBuf;
 // ── 公共 PNG 落盘 helper ───────────────────────────────────────────────────────
 
 fn save_rgba_png(rgba: &[u8], width: u32, height: u32) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join("mini-term-clipboard");
+    let dir = std::env::temp_dir().join(if cfg!(miniterm_lab) { "mini-term-lab-clipboard" } else { "mini-term-clipboard" });
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建临时目录失败: {e}"))?;
 
     let millis = std::time::SystemTime::now()
@@ -586,7 +586,7 @@ mod mac {
 /// 清理 mini-term-clipboard 目录中超过 24 小时的旧 PNG 文件。
 /// 启动时调用一次；读目录/删文件失败均静默跳过。
 pub fn cleanup_old_clipboard_images() {
-    let dir = std::env::temp_dir().join("mini-term-clipboard");
+    let dir = std::env::temp_dir().join(if cfg!(miniterm_lab) { "mini-term-lab-clipboard" } else { "mini-term-clipboard" });
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;
     };

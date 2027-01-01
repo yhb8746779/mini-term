@@ -453,6 +453,9 @@ pub fn get_ai_sessions(
     project_path: String,
     force: Option<bool>,
 ) -> Result<SessionsResponse, String> {
+    if crate::remote_lab(&app) {
+        return Ok(SessionsResponse { sessions: vec![], scanning: false });
+    }
     let t0 = Instant::now();
     let cache_arc = cache.inner.clone();
     let scanning_arc = cache.scanning.clone();

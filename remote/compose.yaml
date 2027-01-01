@@ -1,0 +1,18 @@
+services:
+  relay:
+    image: node:24-alpine
+    container_name: miniterm-remote-relay
+    environment:
+      RELAY_ORIGIN: ${RELAY_ORIGIN:?set HTTPS origin}
+    working_dir: /app
+    user: "1000:1000"
+    command: ["node","gateway.cjs"]
+    restart: unless-stopped
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    volumes: ["./app:/app:ro","./relay-device:/run/secrets/relay-device:ro"]
+    logging:
+      options: {max-size: "2m", max-file: "2"}

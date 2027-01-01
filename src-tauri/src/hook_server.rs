@@ -329,7 +329,7 @@ pub fn start_hook_server(app: AppHandle, hook_state: HookState) -> Result<(), St
     let bound = {
         let mut result = None;
         for offset in 0..MAX_PORT_ATTEMPTS {
-            let port = DEFAULT_PORT + offset;
+            let port = (if crate::remote_lab(&app) { 28456 } else { DEFAULT_PORT }) + offset;
             let addr = format!("127.0.0.1:{}", port);
             match tiny_http::Server::http(&addr) {
                 Ok(s) => {

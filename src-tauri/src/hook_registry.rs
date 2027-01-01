@@ -745,6 +745,7 @@ fn unregister_gemini_hooks() -> Result<String, String> {
 /// 注册 AI hooks（Claude Code + Codex + Antigravity CLI + Gemini CLI）
 #[tauri::command]
 pub fn register_ai_hooks(_app: AppHandle) -> Result<String, String> {
+    if crate::remote_lab(&_app) { return Err("测试版不修改全局 hook".into()); }
     let hook_path = get_hook_binary_path()?;
 
     let mut results = Vec::new();
@@ -772,6 +773,7 @@ pub fn register_ai_hooks(_app: AppHandle) -> Result<String, String> {
 /// 卸载 AI hooks（Claude Code + Codex + Antigravity CLI + Gemini CLI）
 #[tauri::command]
 pub fn unregister_ai_hooks(_app: AppHandle) -> Result<String, String> {
+    if crate::remote_lab(&_app) { return Err("测试版不修改全局 hook".into()); }
     let mut results = Vec::new();
 
     match unregister_claude_hooks() {
@@ -914,6 +916,9 @@ pub fn get_hook_setup_status(
     _app: AppHandle,
     hook_state: tauri::State<'_, HookState>,
 ) -> Result<HookSetupStatus, String> {
+    if crate::remote_lab(&_app) {
+        return Err("测试版不读取全局 hook".into());
+    }
     Ok(HookSetupStatus {
         hook_binary_ready: get_hook_binary_path().is_ok(),
         server_running: hook_state.is_server_running(),

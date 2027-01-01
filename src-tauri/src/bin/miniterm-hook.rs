@@ -372,7 +372,10 @@ fn get_server_port() -> Option<u16> {
 /// 时连不上 server。当前 tauri.conf.json identifier = "com.tauri-app.tauri-app"。
 ///
 /// 注：环境变量 fast path（MINITERM_HOOK_PORT）仍是首选，此路径仅作 fallback。
+#[cfg(not(miniterm_lab))]
 const APP_IDENTIFIER: &str = "com.tauri-app.tauri-app";
+#[cfg(miniterm_lab)]
+const APP_IDENTIFIER: &str = "fun.vfuture.miniterm.remote.lab";
 
 fn get_port_file_path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "windows")]

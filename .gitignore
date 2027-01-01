@@ -37,3 +37,6 @@ src-tauri/miniterm-hook/target/
 # Browser regression artifacts
 /test-results/
 /playwright-report/
+
+# Local browser acceptance artifacts
+.browser-host/

@@ -42,7 +42,7 @@ fn image_dir() -> Result<PathBuf, String> {
     #[cfg(target_os = "macos")]
     {
         dirs::cache_dir()
-            .map(|dir| dir.join("mini-term").join("clipboard-images"))
+            .map(|dir| dir.join(if cfg!(miniterm_lab) { "mini-term-lab" } else { "mini-term" }).join("clipboard-images"))
             .ok_or_else(|| "无法获取 macOS 缓存目录".to_string())
     }
 }

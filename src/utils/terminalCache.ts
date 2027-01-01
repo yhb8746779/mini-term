@@ -147,7 +147,25 @@ export function isAiPty(ptyId: number): boolean {
   return aiPtyIds.has(ptyId);
 }
 
-const enqueuePtyWrite = createPtyWriteQueue((ptyId, data) =>
+interface RemoteTap {
+  local(id: number): void;
+  output(id: number, data: string): void;
+  resize(id: number): void;
+  exit(id: number): void;
+}
+
+let tap: RemoteTap | undefined;
+export function attachRemoteTap(next: RemoteTap) {
+  tap = next;
+  return queueWrite;
+}
+
+function enqueuePtyWrite(ptyId: number, data: string) {
+  tap?.local(ptyId);
+  return queueWrite(ptyId, data);
+}
+
+const queueWrite = createPtyWriteQueue((ptyId, data) =>
   invoke('write_pty', { ptyId, data })
 );
 
@@ -541,6 +559,7 @@ export function getOrCreateTerminal(ptyId: number): CachedTerminal {
 
   // 终端 resize → 同步到 PTY
   const onResizeDisp = term.onResize(({ cols, rows }) => {
+    tap?.resize(ptyId);
     invoke('resize_pty', { ptyId, cols, rows });
   });
 
@@ -599,7 +618,9 @@ export function getOrCreateTerminal(ptyId: number): CachedTerminal {
           } catch { /* wrapper 未挂载到 DOM */ }
         }
       }
-      term.write(event.payload.data);
+      const data = event.payload.data;
+      if (tap) term.write(data, () => tap?.output(ptyId, data));
+      else term.write(data);
     }
   }).then((fn) => {
     if (cancelled) fn();
@@ -638,6 +659,7 @@ export function getCachedTerminal(ptyId: number): CachedTerminal | undefined {
 export function disposeTerminal(ptyId: number): void {
   const entry = cache.get(ptyId);
   if (!entry) return;
+  tap?.exit(ptyId);
   entry.wrapper.remove();
   entry.cleanup();
   cache.delete(ptyId);
