@@ -41,3 +41,7 @@ dialog{background:#132233;color:#e5f1fb;border-radius:20px;border:1px solid #355
 .conversation-list small{display:block;margin-top:6px;color:#9db7ca}
 .conversation-list strong{font-size:15px;font-weight:550}
 .conversation-list button:active{background:#325563}
+.latest-output{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:49dvh;font:14px/1.55 ui-monospace,monospace;background:#10171f;padding:10px;margin:0;overscroll-behavior:contain}
+.phone article{overflow-anchor:none;touch-action:pan-x pinch-zoom}
+.phone section>nav:first-of-type button{font-size:13px;padding-inline:9px}
+.phone section>small{line-height:1.4}

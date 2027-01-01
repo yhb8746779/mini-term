@@ -83,6 +83,43 @@ class View {
   term=new Terminal({disableStdin:true,cols:80,rows:24,fontSize:12,scrollback:4000,theme:{background:'#10171f'}})
   picker?:ReturnType<typeof createPicker>
   touch=0
+  follow=true
+  resize?:ResizeObserver
+  latest?:HTMLPreElement
+  request=0
+  tailTop=0
+  scrollToOutput(){
+    const b=this.term.buffer.active
+    let row=this.term.rows-1
+    while(row>b.cursorY&&!b.getLine(b.baseY+row)?.translateToString(true))row--
+    const height=this.screen.querySelector('.xterm-screen')?.clientHeight||this.screen.scrollHeight
+    const end=Math.ceil(height*(row+1)/this.term.rows)+12
+    this.tailTop=Math.max(0,Math.min(this.screen.scrollHeight,end)-this.screen.clientHeight)
+    this.screen.scrollTop=this.tailTop
+  }
+  bottom(){
+    this.follow=true
+    this.term.scrollToBottom()
+    this.scrollToOutput()
+    this.screen.scrollLeft=0
+    if(this.latest)this.latest.scrollTop=this.latest.scrollHeight
+  }
+  refreshText(){
+    if(!this.latest||this.latest.hidden)return
+    const b=this.term.buffer.active
+    const lines:string[]=[]
+    for(let i=Math.max(0,b.length-350);i<b.length;i++){
+      const line=b.getLine(i)
+      if(!line)continue
+      const text=line.translateToString(true)
+      if(line.isWrapped&&lines.length)lines[lines.length-1]+=text
+      else lines.push(text)
+    }
+    const el=this.latest
+    const end=el.scrollHeight-el.clientHeight-el.scrollTop<12
+    el.textContent=lines.join('\n').trimEnd()||'等待终端输出…'
+    if(end)el.scrollTop=el.scrollHeight
+  }
   seq=0
   ack=0
   grant:string|null=null
@@ -97,14 +134,30 @@ class View {
     const viewport=element('div',this.screen)
     this.term.open(viewport)
     if(remote){
+      this.resize=new ResizeObserver(()=>{
+        if(this.follow)this.scrollToOutput()
+      })
+      this.resize.observe(this.screen)
+      this.resize.observe(viewport)
+      this.screen.addEventListener('scroll',()=>{
+        this.follow=this.screen.scrollTop>=this.tailTop-5 &&
+          this.term.buffer.active.viewportY===this.term.buffer.active.baseY
+      })
       this.screen.addEventListener('touchstart',e=>{this.touch=e.touches[0].clientY},{passive:true})
       this.screen.addEventListener('touchmove',e=>{
         if(e.touches.length!==1)return
         const dy=this.touch-e.touches[0].clientY
-        if(Math.abs(dy)>=15){this.term.scrollLines(Math.trunc(dy/15));this.touch=e.touches[0].clientY}
+        if(Math.abs(dy)<4)return
+        this.touch=e.touches[0].clientY
+        const b=this.term.buffer.active
+        const before=this.screen.scrollTop
+        if(dy<0||b.viewportY===b.baseY)this.screen.scrollTop+=dy
+        const remaining=dy-(this.screen.scrollTop-before)
+        if(Math.abs(remaining)>2)this.term.scrollLines(Math.sign(remaining)*Math.ceil(Math.abs(remaining)/15))
+        this.follow=this.screen.scrollTop>=this.tailTop-5&&b.viewportY===b.baseY
       },{passive:true})
     }
-    this.draft.placeholder='输入或粘贴，发送后另按回车'
+    this.draft.placeholder='发送会按回车执行，编辑命令请用「仅输入」'
     this.draft.autocomplete='off'
     this.draft.spellcheck=false
     this.draft.setAttribute('aria-label','分屏 '+p.split+' 输入')
@@ -117,8 +170,22 @@ class View {
     this.share=button(this.controls,'',()=>this.change(this.share.dataset.op!))
     this.allow=button(this.controls,'',()=>this.change(this.allow.dataset.op!))
     this.share.hidden=this.allow.hidden=!mac
-    button(this.controls,'↓ 底部',()=>this.term.scrollToBottom())
-    button(this.keys,'发送',()=>this.send(this.draft.value,true))
+    if(remote){
+      const output=this.latest=element('pre',this.root)
+      this.screen.after(output)
+      output.className='latest-output'
+      output.hidden=true
+      const toggle=button(this.controls,'换行阅读',()=>{
+        output.hidden=!output.hidden
+        this.screen.hidden=!output.hidden
+        toggle.textContent=output.hidden?'换行阅读':'终端视图'
+        this.refreshText()
+        this.bottom()
+      })
+    }
+    button(this.controls,'↓ 最新',()=>this.bottom())
+    button(this.keys,'发送 ↵',()=>this.send(this.draft.value,true,true))
+    button(this.keys,'仅输入',()=>this.send(this.draft.value,true))
     for(const [label,data] of Object.entries({
       '回车':'\r','↑':'\x1b[A','↓':'\x1b[B','←':'\x1b[D','→':'\x1b[C',
       Esc:'\x1b',Tab:'\t','Ctrl+C':'\x03','退格':'\x7f',
@@ -126,6 +193,7 @@ class View {
     this.lock()
   }
   lock(){
+    this.request++
     this.fresh=0
     this.grant=null
     this.picker?.update(false)
@@ -141,24 +209,44 @@ class View {
     catch (e) {this.notice.textContent=e instanceof Error && e.message==='local-input'
       ? '请先结束电脑上尚未提交的输入' : '权限变更失败，请检查连接'}
   }
-  async send(data:string,draft:boolean){
-    if(!data || this.busy || !navigator.onLine || performance.now()>=this.fresh || (!mac&&!this.grant)) return
+  async send(data:string,draft:boolean,submit=false){
+    if(this.busy)return
+    if(!data){this.notice.textContent='请先输入内容，空行请点回车';return}
+    if(!navigator.onLine || performance.now()>=this.fresh || (!mac&&!this.grant)){
+      this.notice.textContent=this.grant?'连接未就绪，请稍后重试':'只读，请在 Mac 授权输入'
+      return
+    }
     if(draft && (new TextEncoder().encode(data).length>1024 || /[\x00-\x1f\x7f]/.test(data))){
       this.notice.textContent='请发送单行文本，最多 1024 字节。控制键请单独点击。'
       return
     }
     this.busy=true
     this.enable()
-    const event=this.ack+1
-    try {
-      const result=await rpc<{ack:number}>('input',this.id,{data,event,grant:this.grant})
+    const grant=this.grant
+    const ticket=++this.request
+    const first=this.ack+1
+    let wrote=false
+    this.notice.textContent='发送中…'
+    const write=async(text:string,event:number)=>{
+      if(ticket!==this.request||views.get(this.id)!==this||grant!==this.grant||!navigator.onLine||document.hidden)throw Error('stale')
+      const result=await rpc<{ack:number}>('input',this.id,{data:text,event,grant})
       if(!mac && result.ack!==event) throw Error('ack')
       this.ack=result.ack
-      if(draft) this.draft.value=''
-      this.notice.textContent='已送达 PTY'
+    }
+    try {
+      await write(data,first)
+      wrote=true
+      if(draft)this.draft.value=''
+      if(submit){
+        // Let interactive CLIs finish processing pasted text before Enter.
+        await new Promise(done=>setTimeout(done,160))
+        await write('\r',first+1)
+      }
+      this.bottom()
+      this.notice.textContent=submit?'已发送并按回车':draft?'已输入，尚未按回车':'按键已送达'
     } catch {
       this.lock()
-      this.notice.textContent='未确认送达，请核对终端。不会自动重发。'
+      this.notice.textContent=wrote?'文字已输入，回车未确认，请检查终端，勿重复发送。':'未确认送达，请核对终端。不会自动重发。'
     } finally {
       this.busy=false
       this.enable()
@@ -176,22 +264,35 @@ class View {
     const start=performance.now()
     const frame=await rpc<Frame>('read',p.id,{after:this.seq})
     if(views.get(p.id)!==this) return
+    const tail=!this.seq||frame.reset||this.follow
     if(frame.reset){
       this.term.reset()
       this.notice.textContent='早期输出已截断，已从保留内容重新同步'
     }
     if(frame.cols!==this.term.cols || frame.rows!==this.term.rows) this.term.resize(frame.cols,frame.rows)
     if(frame.data) await new Promise<void>(done=>this.term.write(frame.data,done))
+    if(views.get(p.id)!==this)return
+    if(frame.data||frame.reset||!this.seq){
+      this.refreshText()
+      if(tail){
+        this.follow=true
+        this.term.scrollToBottom()
+        this.scrollToOutput()
+      }
+    }
     this.seq=frame.seq
     if(!this.busy) {
+      if(remote&&!frame.grant&&!this.notice.textContent)this.notice.textContent='当前只读，请在 Mac 的手机共享中授权输入'
+      if(frame.grant&&this.notice.textContent?.startsWith('当前只读'))this.notice.textContent=''
       this.ack=this.grant===frame.grant?Math.max(this.ack,frame.ack):frame.ack
       this.grant=frame.grant
-      this.fresh=start+1500
+      this.fresh=start+2400
       this.enable()
     }
   }
   dispose(){
     this.lock()
+    this.resize?.disconnect()
     this.picker?.dispose()
     this.term.dispose()
     this.root.remove()
