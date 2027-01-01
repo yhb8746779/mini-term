@@ -100,7 +100,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
         row(p.name,p.folder+'   ›').onclick=()=>void showHistory(p)
       }
     }else{
-      if(live.length&&!live.some(p=>p.sync))note.textContent='仅列出已共享的终端。要跟随 Mac 切换，请在「手机共享」勾选双端同步并确认项目范围。'
+      if(live.length&&!live.some(p=>p.sync))note.textContent='双端同步未开启。要显示同项目的其他 zsh，请在 Mac「手机共享」勾选双端同步，选择项目范围并确认授权。'
       for(const [key,items] of groupByProject(live)){
         const p=items[0]
         const labels=tabLabels(items,aliases)
@@ -155,7 +155,20 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
       if(folder&&exact.length===1)return void showHistory(exact[0])
       search.value=folder;draw()
       if(folder&&!exact.length)note.textContent='未找到已授权的同名目录，可清空搜索查看其他项目。'
-    }catch{if(n===version)note.textContent='请在 Mac 的「手机共享」中选择当前项目或全部项目，确认授权 4 小时。新建 Shell 需要 0.2.69 或更高版本。'}
+    }catch(error){
+      if(n!==version)return
+      search.hidden=true
+      const denied=error instanceof Error&&error.message==='disabled'
+      note.textContent=denied?'手机已连接，Mac 尚未授权新建 Shell 和恢复对话。重启 Mini-Term 后需要重新授权。':'暂时无法读取项目，请检查 Mac 连接。新建 Shell 需要 0.2.69 或更高版本。'
+      if(denied){
+        add(list,'p','1. 在 Mac 打开「手机共享」。')
+        add(list,'p','2. 要自动共享已有的空白 zsh 和新终端，请勾选「双端同步」。仅需手机新建时可不勾选。')
+        add(list,'p','3. 选「当前项目」或「全部项目」，再点「确认授权 4 小时」。')
+      }
+      const retry=add(list,'button',denied?'已授权，重新读取项目':'重试')
+      retry.className='confirm-shell'
+      retry.onclick=()=>void showProjects(folder,newShell)
+    }
   }
   back.onclick=()=>{if(!pending)void showProjects('',mode==='confirm')}
   browse.onclick=()=>{if(!pending)void showProjects()}
@@ -167,7 +180,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
   modal.onclose=()=>{version++;list.replaceChildren();history=[];projects=[];search.value=''}
   trigger.onclick=()=>{modal.showModal();enter('live');draw()}
   return (items:Live[],id:string)=>{
-    const changed=JSON.stringify(live)!==JSON.stringify(items)
+    const changed=JSON.stringify(live)!==JSON.stringify(items)||chosen!==id
     live=items;chosen=id
     const p=items.find(p=>p.id===id)
     trigger.textContent=p?p.project+' · '+items.filter(x=>groupId(x)===groupId(p)).length+' 个终端　⌄':'选择项目或终端　⌄'

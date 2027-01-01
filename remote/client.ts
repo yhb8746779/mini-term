@@ -364,7 +364,8 @@ async function poll(){
       if(!views.has(p.id)) views.set(p.id,new View(p))
       return views.get(p.id)!.update(p)
     }))
-    status.textContent=remote?(saved?'已连接 · 已记住此设备':'已连接 · 仅当前页面'):(mac?'Mac':'手机')+' · 已连接 · 本机测试'
+    if(remote&&!list.length)empty.textContent='已连接，暂无共享终端。点「＋」新建 Shell，或在 Mac 的「手机共享」里开启双端同步并确认授权。'
+    status.textContent=remote?(list.some(p=>p.sync)?'已连接 · 双端同步':list.length?'已连接 · 仅共享所选终端':'已连接 · 暂无共享'):(mac?'Mac':'手机')+' · 已连接 · 本机测试'
   } catch {if(!stopped)offline()}
   if(!stopped)setTimeout(poll,document.hidden?800:300)
 }
