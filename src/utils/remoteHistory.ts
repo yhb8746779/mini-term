@@ -65,8 +65,8 @@ export function permitHistory(currentOnly:boolean,sync=false){
   currentScope=currentOnly
   mirror=sync
   launched=0
-  until=Date.now()+4*3600000
-  timer=window.setTimeout(endHistory,4*3600000)
+  until=Date.now()+8*3600000
+  timer=window.setTimeout(endHistory,8*3600000)
   return true
 }
 

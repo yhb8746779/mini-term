@@ -8,9 +8,14 @@ export async function startRemote(handler:(q:any)=>Promise<any>,onState:(state:s
 export async function hostLink(base:string,handler:(q:any)=>Promise<any>,onState:(state:string)=>void,device=""){
   const room=random(), key=random(32)
   let connected=false, generation=0
+  let max:ReturnType<typeof setTimeout>|undefined
   const wire=await channel(base,'mac',room,key,s=>{
     generation++
-    if(s==='connected')connected=true
+    if(s==='connected'&&!connected){
+      connected=true
+      max=setTimeout(close,8*3600000)
+    }
+    if(s==='closed')clearTimeout(max)
     onState(s)
   },async m=>{
     const q=m.req, g=generation
@@ -29,7 +34,6 @@ export async function hostLink(base:string,handler:(q:any)=>Promise<any>,onState
     if(g===generation)await wire.send({kind:'result',n:m.n,value})
   },device)
   const expiry=setTimeout(()=>{if(!connected)close()},300000)
-  const max=setTimeout(()=>close(),8*3600000)
   function close(){clearTimeout(expiry);clearTimeout(max);wire.close()}
   return {url:base+'/terminal/#'+room+'.'+key,close}
 }

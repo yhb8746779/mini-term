@@ -256,7 +256,10 @@ export function RemotePanel() {
 
   return <div ref={anchor} className="remote-anchor">
     <button className="remote-trigger" aria-expanded={open} aria-controls="remote-controls"
-      title={labels[status] ?? status} onClick={()=>setOpen(!open)}>
+      title={status==='closed'?'扫码即开启全部项目双端同步，手机可操作所有终端 8 小时':labels[status] ?? status} onClick={()=>{
+        if(!open&&status==='closed')void start(true)
+        setOpen(!open)
+      }}>
       <svg width="12" height="14" viewBox="0 0 12 16" fill="none" stroke="currentColor" aria-hidden="true">
         <rect x="1.5" y="1" width="9" height="14" rx="2"/><path d="M5 12.5h2"/>
       </svg>
@@ -267,20 +270,24 @@ export function RemotePanel() {
       <div className="remote-heading"><strong>手机共享</strong><small>{labels[status] ?? status}</small>
         <button aria-label="收起共享面板" onClick={()=>setOpen(false)}>×</button></div>
       {status==='closed' ? <div className="remote-access">
-        <strong>扫码后同步全部项目 · 4 小时</strong>
+        <strong>扫码后同步全部项目 · 8 小时</strong>
         <small>首台配对手机可查看历史、操作全部已有和新开的 Shell，并以你的 Mac 账号执行命令。请只用自己的手机扫码，不要分享二维码。</small>
-        <button className="remote-all" onClick={()=>void start(true)}>开启配对并授权全部项目 4 小时</button>
+        <button className="remote-all" onClick={()=>void start(true)}>开启配对并授权全部项目 8 小时</button>
         <button onClick={()=>void start()}>仅配对，稍后选择权限</button>
       </div> :
         <button onClick={()=>{stop();update();}}>关闭连接并撤销全部共享</button>}
       {link && status==='waiting' && <>
-        {pairAll && <strong>扫码即授权全部项目，4 小时内可输入</strong>}
+        {pairAll && <>
+          <strong>扫码即开启全部项目双端同步 · 8 小时</strong>
+          <small>首台配对手机可查看历史、新建和操作所有终端，以你的 Mac 账号执行命令。仅限本人扫码，请勿转发。</small>
+        </>}
         {qr && <img src={qr} alt="手机配对二维码"/>}
+        {pairAll && <button onClick={()=>void start(false)}>改为仅配对，手动选择权限</button>}
         {!pairAll && <button onClick={()=>void writeText(link!.url).then(()=>setNote('链接已复制'),()=>setNote('复制失败'))}>复制配对链接</button>}
       </>}
-      <div className="remote-access">
+      {(access||status==='connected'||(status!=='closed'&&!pairAll)) && <div className="remote-access">
         {access && <>
-          <strong>{access.currentScope?'所选项目':'全部项目'} · {access.mirror?'双端同步已开启':'已允许新建和恢复'} · 剩余 {access.minutes} 分钟</strong>
+          <strong>{access.currentScope?'所选项目':'全部项目'} · {access.mirror?'双端同步已开启':'已允许新建和恢复'} · 剩余 {Math.floor(access.minutes/60)} 小时 {access.minutes%60} 分钟</strong>
           <div>已授权 {access.count} 个项目 · 正在共享 {list.filter(p=>p.shared).length} 个终端</div>
           <small>同步期间 Mac 输入暂停手机写入，停手 1.2 秒后自动恢复。同一手机重连有效。退出 Mini-Term 后需重新配对授权。</small>
           <button onClick={()=>{endHistory();setScope('');update()}}>撤销项目授权并停止自动共享</button>
@@ -300,11 +307,11 @@ export function RemotePanel() {
               if(status!=='connected'){setNote('手机已离线，请重连后再确认');return}
               setNote(permitHistory(scope==='current',scope!=='launch')?'':'未找到项目，请先在 Mac 选择项目')
               setScope('');update()
-            }}>确认{scope==='all'?'同步全部项目':scope==='current'?'同步当前项目':'新建和恢复'} 4 小时</button>
+            }}>确认{scope==='all'?'同步全部项目':scope==='current'?'同步当前项目':'新建和恢复'} 8 小时</button>
             <button onClick={()=>setScope('')}>取消</button>
           </div>}
         </>}
-      </div>
+      </div>}
       <strong>单个终端 · 只影响下方对应的 Shell</strong>
       {note && <small>{note}</small>}
       <small>开启共享将公开当前屏幕和最近 300 行。授权后手机可直接操作终端，请先确认输入行已清空。</small>
@@ -337,10 +344,10 @@ export function RemotePanel() {
               setNote(p&&restoreInput(p.id,p.path,s)?'已恢复输入，沿用原授权到期时间':'请停止本机输入，稍后再试')
               update()
             }}>恢复手机输入（至同步结束）</button>}
-            {s.shared && status==='connected' && !s.travel && !row.sync && <button onClick={()=>confirmTravel(s.id)}>仅此终端 4 小时</button>}
+            {s.shared && status==='connected' && !s.travel && !row.sync && <button onClick={()=>confirmTravel(s.id)}>仅此终端 8 小时</button>}
             {s.shared && status==='connected' && travelConfirm===s.id && <div>
               <p>手机能以当前 Mac 用户身份操作此终端。仅在确认手机由你持有且输入行已清空时授权。同一浏览器重连可恢复，本地输入或暂停共享立即取消。</p>
-              <button onClick={()=>{if(!s.allowTravel())setNote('本机输入中，请稍后重试');confirmTravel('')}}>确认仅此终端 4 小时</button>
+              <button onClick={()=>{if(!s.allowTravel())setNote('本机输入中，请稍后重试');confirmTravel('')}}>确认仅此终端 8 小时</button>
               <button onClick={()=>confirmTravel('')}>取消</button>
             </div>}
           </div>

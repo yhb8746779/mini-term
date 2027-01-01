@@ -443,9 +443,9 @@ async function join(){
     empty.hidden=true;selector.hidden=true
     element('small',welcome,'MINITERM　/　REMOTE')
     element('h1',welcome,'连接 Mac 上的终端')
-    element('p',welcome,'1　打开 Mini-Term，点击设置旁的「手机共享」，选择「开启配对」。')
+    element('p',welcome,'1　打开 Mini-Term，点击设置旁的「手机共享」即可显示二维码。')
     element('p',welcome,'2　用手机相机扫描二维码，或在下方粘贴 Mac 生成的配对链接。')
-    element('p',welcome,'3　如选「配对并授权全部项目」，扫码即可操作。仅配对时，请在 Mac 选择授权范围。')
+    element('p',welcome,'3　默认扫码后全部项目双端同步 8 小时。点顶部项目名可切换或新建终端。')
     const field=element('input',welcome)
     field.type='password';field.autocomplete='off';field.placeholder='配对链接 · 5 分钟内有效';field.setAttribute('aria-label','配对链接')
     const connect=element('button',welcome,'连接终端')

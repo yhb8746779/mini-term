@@ -159,7 +159,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
     }catch(error){
       if(n!==version)return
       catalogNotice=error instanceof Error&&error.message==='disabled'
-        ?'尚未授权新建 Shell。请在 Mac「手机共享」选择「同步全部项目」并确认 4 小时。旧版请先勾选双端同步，再选全部项目。'
+        ?'尚未授权新建 Shell。请在 Mac「手机共享」选择「同步全部项目」并确认 8 小时。旧版请先勾选双端同步，再选全部项目。'
         :'项目读取失败，点「项目」重试。'
     }
     const top=list.scrollTop
@@ -204,7 +204,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
       if(denied){
         add(list,'p','1. 在 Mac 打开「手机共享」。')
         add(list,'p','2. 选择「同步全部项目」。旧版请先勾选「双端同步」，再选「全部项目」。')
-        add(list,'p','3. 确认同步 4 小时。仅授权单个终端不能新建 Shell。')
+        add(list,'p','3. 确认同步 8 小时。仅授权单个终端不能新建 Shell。')
       }
       const retry=add(list,'button',denied?'已授权，重新读取项目':'重试')
       retry.className='confirm-shell'

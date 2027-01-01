@@ -26,7 +26,7 @@ export class DesktopShare {
     if (!this.shared || (!followLocal && (this.pending || Date.now() < this.localUntil))) return false;
     this.revoke();
     this.followLocal = followLocal;
-    this.travelUntil = Math.min(deadline, Date.now() + 4*3600_000);
+    this.travelUntil = Math.min(deadline, Date.now() + 8*3600_000);
     return true;
   }
   private lastRead = 0;
