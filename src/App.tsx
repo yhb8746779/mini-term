@@ -338,7 +338,7 @@ export function App() {
             setConfigInitialPage('terminal');
             setConfigOpen(true);
           }}>设置</span>
-          {RemotePanel && <RemotePanel />}
+          {configLoaded && RemotePanel && <RemotePanel />}
         </div>
         <div className="flex-1" />
         {configLoaded && (config.sshImageBridges?.length ?? 0) > 0 && (

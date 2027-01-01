@@ -22,7 +22,7 @@ test('one Mac click begins pairing, first connection grants all projects once, r
     export const jsx=(type,props)=>({type,props}),jsxs=jsx,Fragment='fragment'
     export const useState=v=>[v,noop],useRef=noop,useEffect=noop,listen=noop
     export const attachRemoteTap=noop,getCachedTerminal=noop,invoke=noop,writeText=noop,SerializeAddon=noop
-    export const restoreInput=noop,syncLive=noop,mirroring=noop,endHistory=noop,historyStatus=noop,historyRequest=noop
+    export const importMobileProjects=noop,restoreInput=noop,syncLive=noop,mirroring=noop,endHistory=noop,historyStatus=noop,historyRequest=noop
     export const useAppStore=noop,saveLayoutToConfig=noop,collectTerminalPanes=noop,remoteSessions=noop,renameSharedPane=noop,DesktopShare=noop
    `}))
   }

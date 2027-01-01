@@ -47,6 +47,22 @@ fn remote_relay_token(app: tauri::AppHandle) -> Result<(String, String), String>
     Ok((read(file.with_file_name("relay-origin"))?, read(file)?))
 }
 
+// Only the local board worker writes this manifest. No phone-supplied paths.
+#[tauri::command]
+fn remote_project_inbox(app: tauri::AppHandle) -> Vec<(String, String, String)> {
+    if !remote_enabled(&app) || remote_lab(&app) { return vec![]; }
+    let file = config::config_path(&app).with_file_name("mobile-projects.json");
+    let Ok(bytes) = std::fs::read(file) else { return vec![] };
+    let Ok(entries) = serde_json::from_slice::<Vec<(String,String,String)>>(&bytes) else { return vec![] };
+    entries.into_iter().filter(|(id, name, path)| {
+        let dir = std::path::Path::new(path);
+        id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
+            && !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control)
+            && dir.is_absolute() && dir.is_dir() && dir.canonicalize().is_ok_and(|p| p == dir)
+            && std::fs::read_to_string(dir.join(".agenthub-id")).is_ok_and(|s| s == *id)
+    }).collect()
+}
+
 #[tauri::command]
 fn remote_live_ptys(app: tauri::AppHandle, state: tauri::State<'_, pty::PtyManager>) -> Result<Vec<(u32,u32)>, String> {
     if !remote_enabled(&app) {
@@ -115,6 +131,7 @@ pub fn run() {
             path_access::recheck_full_disk_access,
             remote_available,
             remote_live_ptys,
+            remote_project_inbox,
             remote_relay_token,
             remote_files::remote_directory,
             remote_files::remote_history,

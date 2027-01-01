@@ -434,7 +434,11 @@ async function poll(){
       }
     }
     if(list.length&&!list.some(p=>p.id===selected)){selected=list[0].id;rememberPane()}
-    if(remote){trigger.hidden=false;bars?.update(list,selected);picker?.(list,selected)}
+    if(remote){
+      trigger.hidden=false;bars?.update(list,selected);picker?.(list,selected)
+      const activeProject=list.find(p=>p.id===selected)?.projectId
+      if(activeProject)try{sessionStorage.setItem('mini-last-'+activeProject,selected)}catch{}
+    }
     if(!mac&&!remote){
       const options=list.map(p=>new Option(
         [p.project,p.directory,p.tab,'分屏 '+p.split,p.agent,p.writable?'可输入':'只读'].join(' · '),p.id))

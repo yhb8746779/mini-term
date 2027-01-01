@@ -1,5 +1,5 @@
 import type {SplitNode} from './types';
-import {restoreInput,syncLive,mirroring,endHistory,permitHistory,historyStatus,historyRequest} from './utils/remoteHistory';
+import {importMobileProjects,restoreInput,syncLive,mirroring,endHistory,permitHistory,historyStatus,historyRequest} from './utils/remoteHistory';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -122,7 +122,7 @@ async function handle(q:any, token:number) {
         await refresh()
         const s=sessions.get(pty)
         return s?.paneId===pane?s:undefined
-      })
+      },q.provider)
     }
     const list = await refresh();
     if (token !== generation || status !== 'connected') return {error:'offline'};
@@ -180,6 +180,12 @@ const labels:Record<string,string> = {
   login:'需要登录，请关闭后重试',waiting:'等待配对',connected:'手机已连接',disconnected:'手机离线',closed:'已关闭',
 };
 export function RemotePanel() {
+  useEffect(()=>{
+    const run=()=>void importMobileProjects().catch(()=>console.warn('Mobile project registration deferred'))
+    run()
+    const timer=setInterval(run,5000)
+    return ()=>clearInterval(timer)
+  },[])
   const [open,setOpen] = useState(false);
   const [list,setList] = useState<ReturnType<typeof rows>>([]);
   const [travelConfirm,confirmTravel]=useState('')
@@ -278,7 +284,7 @@ export function RemotePanel() {
         <button onClick={()=>{stop();update();}}>关闭连接并撤销全部共享</button>}
       {link && status==='waiting' && <>
         {pairAll && <>
-          <strong>扫码即开启全部项目双端同步 · 8 小时</strong>
+          <strong>扫码即开启全部项目双端同步 · 8 小时（含看板新建项目）</strong>
           <small>首台配对手机可查看历史、新建和操作所有终端，以你的 Mac 账号执行命令。仅限本人扫码，请勿转发。</small>
         </>}
         {qr && <img src={qr} alt="手机配对二维码"/>}

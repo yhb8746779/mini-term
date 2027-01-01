@@ -1,10 +1,15 @@
 import {invoke} from '@tauri-apps/api/core'
-import {useAppStore,genId} from '../store'
+import {useAppStore,genId,persistConfig} from '../store'
 import type {TerminalTab} from '../types'
 import type {DesktopShare} from './desktopShare'
 
 type Item={agent:'Codex'|'AGYR'|'Grok';sid:string;time:number;title:string;folder:string;cwd:string}
 type Choice=Item & {project:string}
+const launchers={
+  Codex:'exec "$HOME/.local/bin/codex"',
+  AGYR:'exec "$HOME/.local/bin/agy"',
+  Grok:'exec /opt/homebrew/bin/grok',
+}
 const commands={
   Codex:'exec "$HOME/.local/bin/codex" resume "$1"',
   AGYR:'exec "$HOME/.local/bin/agy" --conversation "$1"',
@@ -70,8 +75,27 @@ export function permitHistory(currentOnly:boolean,sync=false){
   return true
 }
 
+let saving=false
+export async function importMobileProjects(){
+  if(saving)return
+  saving=true
+  try{
+    const entries=await invoke<[string,string,string][]>('remote_project_inbox')
+    if(!entries.length)return
+    for(const [key,name,path] of entries){
+      const id='mobile-'+key
+      const state=useAppStore.getState()
+      const existing=state.config.projects.find(p=>p.id===id||p.path===path)
+      if(existing&&(existing.id!==id||existing.path!==path))continue
+      if(!existing)state.addProject({id,name,path,lastConversationAt:Date.now()})
+      if(!currentScope&&historyAvailable())projects.set(id,path)
+    }
+    await persistConfig()
+  }finally{saving=false}
+}
+
 export async function historyRequest(op:string,id:string,connected:()=>boolean,
-  resolve:(pty:number,pane:string)=>Promise<DesktopShare|undefined>){
+  resolve:(pty:number,pane:string)=>Promise<DesktopShare|undefined>,provider="zsh"){
   const lease=until
   const active=()=>connected()&&historyAvailable()&&until===lease
   if(!active())return {error:'disabled'}
@@ -82,7 +106,7 @@ export async function historyRequest(op:string,id:string,connected:()=>boolean,
     return allowed.sort((a,b)=>(b.lastConversationAt||0)-(a.lastConversationAt||0)).map(p=>{
       const ticket=crypto.randomUUID()
       tickets.set(ticket,p.id)
-      return {id:p.id,name:p.name,folder:p.path.split('/').filter(Boolean).pop(),ticket}
+      return {id:p.id,name:p.name,providers:["zsh",...Object.keys(launchers)],folder:p.path.split('/').filter(Boolean).pop(),ticket}
     })
   }
   const item=options.get(id)
@@ -93,10 +117,15 @@ export async function historyRequest(op:string,id:string,connected:()=>boolean,
   const projectId=project.id
   let ref:string, cwd:string, args:string[], customTitle:string|undefined
   if(create){
+    if(provider!=='zsh'&&!Object.prototype.hasOwnProperty.call(launchers,provider))return {error:'invalid'}
     tickets.delete(id)
     ref='shell:'+id
     cwd=project.path
     args=['--login']
+    if(provider!=='zsh'){
+      customTitle=provider
+      args=['-f','-c','export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; '+launchers[provider as keyof typeof launchers]]
+    }
   }else{
     const rows=await invoke<Item[]>('remote_history',{projectId})
     if(!active()||!useAppStore.getState().config.projects.some(p=>p.id===projectId&&p.path===project.path))return {error:'expired'}

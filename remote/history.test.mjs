@@ -34,7 +34,7 @@ test('paired lease, exact choice, single creation, desktop handover and revocati
  const result=await build({entryPoints:['src/utils/remoteHistory.ts'],bundle:true,format:'esm',write:false,plugins:[{
   name:'test-bindings',setup(b){
     b.onResolve({filter:/^(\.\.\/store|@tauri-apps\/api\/core)$/},a=>({path:a.path,namespace:'mock'}))
-    b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const {invoke,useAppStore,genId}=globalThis.fixture'}))
+    b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const {invoke,useAppStore,genId,persistConfig}=globalThis.fixture'}))
   }
  }]})
  const state={config:{projects:[{id:'p',path:'/demo',name:'demo'},{id:'q',path:'/other'}]},activeProjectId:'p',projectStates:new Map([['p',{tabs:[],activeTabId:''}]])}
@@ -166,4 +166,49 @@ test('default remote input lasts eight hours without extending on reconnect',asy
  assert.ok((await s.handle({op:'read'})).grant)
  t.mock.timers.tick(1)
  assert.equal((await s.handle({op:'read'})).grant,null)
+})
+
+test('board import follows all-project grants, keeps selected scope and limits launcher arguments',async t=>{
+ const bundle=await build({entryPoints:['src/utils/remoteHistory.ts'],bundle:true,format:'esm',write:false,plugins:[{
+  name:'mobile-fixture',setup(b){
+   b.onResolve({filter:/^(\.\.\/store|@tauri-apps\/api\/core)$/},()=>({path:'mock',namespace:'mock'}))
+   b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const {invoke,useAppStore,genId,persistConfig}=globalThis.mobileFixture'}))
+  }
+ }]})
+ const state={activeProjectId:'p',config:{projects:[{id:'p',path:'/original'}]},projectStates:new Map(),
+  addProject(p){this.config.projects.push(p);this.projectStates.set(p.id,{tabs:[],activeTabId:''})}}
+ let records=[['abc','酒店','/work/jiudian']],saved=0
+ const launches=[]
+ globalThis.window=globalThis
+ globalThis.mobileFixture={useAppStore:{getState:()=>state,setState:s=>Object.assign(state,s)},genId:randomUUID,persistConfig:()=>saved++,
+  invoke:async (op,args)=>{
+   if(op==='remote_project_inbox')return records
+   assert.equal(op,'create_pty')
+   launches.push(args)
+   return launches.length
+  }}
+ const api=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
+ t.after(()=>{api.endHistory();delete globalThis.window;delete globalThis.mobileFixture})
+ const request=(op,id,provider)=>api.historyRequest(op,id,()=>true,async()=>({id:'started',toggle(){},allowTravel(){}}),provider)
+ api.permitHistory(true,true)
+ await api.importMobileProjects()
+ assert.equal((await request('projects')).length,1)
+ api.permitHistory(false,true)
+ records=[['def','第二个','/work/new']]
+ await api.importMobileProjects()
+ await api.importMobileProjects()
+ assert.equal(saved,3)
+ assert.equal(state.config.projects.length,3)
+ assert.ok(api.mirroring('mobile-def','/work/new'))
+ for(const provider of ['Codex','AGYR','Grok','zsh']){
+  const item=(await request('projects')).find(x=>x.id==='mobile-def')
+  assert.equal((await request('new-shell',item.ticket,'arbitrary')).error,'invalid')
+  assert.equal((await request('new-shell',item.ticket,provider)).id,'started')
+  const launch=launches.at(-1)
+  assert.equal(launch.cwd,'/work/new')
+  assert.equal(launch.shell,'/bin/zsh')
+  if(provider==='zsh')assert.deepEqual(launch.args,['--login'])
+  else assert.ok(launch.args.at(-1).includes(({Codex:'/codex',AGYR:'/agy',Grok:'/grok'})[provider]))
+  assert.equal((await request('new-shell',item.ticket,provider)).error,'missing')
+ }
 })

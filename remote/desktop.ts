@@ -29,7 +29,7 @@ export async function hostLink(base:string,handler:(q:any)=>Promise<any>,onState
       if(q.op==='read'&&(!Number.isSafeInteger(q.after)||q.after<0))throw Error()
       if(q.op==='input'&&(!Number.isSafeInteger(q.event)||q.event<1||typeof q.grant!=='string'||!q.grant||
           typeof q.data!=='string'||!q.data||new TextEncoder().encode(q.data).length>1024))throw Error()
-      value=await handler({role:'phone',op:q.op,id:q.id,title:q.title,after:q.after,data:q.data,event:q.event,grant:q.grant,folder:q.folder,start:q.start})
+      value=await handler({role:'phone',op:q.op,id:q.id,provider:q.provider,title:q.title,after:q.after,data:q.data,event:q.event,grant:q.grant,folder:q.folder,start:q.start})
     }catch{value={error:'rejected'}}
     if(g===generation)await wire.send({kind:'result',n:m.n,value})
   },device)

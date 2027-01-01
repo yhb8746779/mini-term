@@ -2,7 +2,7 @@ import {agentName,groupByProject,groupId,tabLabels,type Live} from './shellTabs'
 export function shellLabel(p:Pick<Live,'agent'|'pane'|'pid'>){
   return agentName(p)+' · PID '+p.pid
 }
-type Project={ticket?:string;id:string;name:string;folder:string}
+type Project={providers?:string[];ticket?:string;id:string;name:string;folder:string}
 type History={id:string;title:string;folder:string;agent:string;time:number;short:string}
 function add<K extends keyof HTMLElementTagNameMap>(parent:HTMLElement,tag:K,text=''){
   const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
@@ -11,7 +11,7 @@ function match(query:string,...fields:string[]){
   const text=fields.join(' ').toLocaleLowerCase()
   return query.trim().toLocaleLowerCase().split(/\s+/).every(word=>text.includes(word))
 }
-export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:string)=>Promise<T>,pick:(id:string,resumed?:boolean)=>void,recent:Map<string,string>,aliases:Map<string,string>){
+export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:string,extra?:object)=>Promise<T>,pick:(id:string,resumed?:boolean)=>void,recent:Map<string,string>,aliases:Map<string,string>){
   const modal=add(document.body,'dialog');modal.className='conversations'
   const head=add(modal,'div')
   const back=add(head,'button','‹ 项目')
@@ -31,7 +31,17 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
   const list=add(modal,'div');list.className='conversation-list'
   let live:Live[]=[],chosen='',mode='live',provider='全部',version=0,pending=false
   let projects:Project[]=[],history:History[]=[],project:Project|undefined
-  let initial=''
+  let initial='',providerChoice='zsh'
+  type Target={mid:string;folder:string;agent?:string;last?:string}
+  let target:Target|undefined
+  try{
+    const saved=sessionStorage.getItem('mini-project-target')
+    if(saved){
+      sessionStorage.removeItem('mini-project-target')
+      const t=JSON.parse(saved)
+      if(t?.mid&&typeof t.mid==='string'&&Date.now()-t.time<300000)target=t
+    }
+  }catch{}
   let catalogNotice=''
   function countProjects(){
     active.textContent='项目 ('+new Set([...live.map(groupId),...projects.map(p=>p.id)]).size+')'
@@ -71,26 +81,33 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
         }
       }
     }else if(mode==='new'){
-      note.textContent='选择项目，在 Mac 上新建并共享 zsh。'
+      note.textContent='选择项目，启动终端或开发助手。'
       for(const p of projects){
         if(!match(search.value,p.name,p.folder))continue
-        row(p.name,p.folder+'  ·  新建 zsh').onclick=()=>confirmShell(p)
+        row(p.name,p.folder+'  ·  选择启动方式').onclick=()=>confirmShell(p)
       }
     }else if(mode==='confirm'){
       if(!project?.ticket){note.textContent='新建终端需要 Mac 版 0.2.69 或更高版本，请更新并重新打开 Mini-Term。';return}
       const p=project
       const ticket=p.ticket
-      note.textContent='将在 Mac 的项目根目录打开 zsh 并共享给本机，输入授权随本次外出授权到期。'
-      const button=row('确认新建 Shell',p.name+' · '+p.folder)
+      const providers=p.providers||['zsh']
+      if(!providers.includes(providerChoice))providerChoice='zsh'
+      if(providers.length>1)for(const agent of providers){
+        const tab=add(filters,'button',agent)
+        tab.setAttribute('aria-pressed',String(agent===providerChoice))
+        tab.onclick=()=>{if(!pending){providerChoice=agent;draw()}}
+      }
+      note.textContent='将在 Mac 的项目根目录打开 '+providerChoice+' 并共享给本机。'
+      const button=row(providerChoice==='zsh'?'确认新建 Shell':'确认启动 '+providerChoice,p.name+' · '+p.folder)
       button.className='confirm-shell'
       button.onclick=async()=>{
         if(pending||!modal.open)return
         pending=true
         const n=version
         button.disabled=true
-        note.textContent='正在 Mac 上启动 zsh…'
+        note.textContent='正在 Mac 上启动 '+providerChoice+'…'
         try{
-          const result=await rpc<{id:string}>('new-shell',ticket)
+          const result=await rpc<{id:string}>('new-shell',ticket,{provider:providerChoice})
           if(modal.open&&n===version)select(result.id,true)
         }catch(e){
           if(n===version)note.textContent=String(e).includes('limit')?'本次外出授权已达到启动上限。':
@@ -176,7 +193,23 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
       if(n===version){history=data;draw()}
     }catch{if(n===version)note.textContent='无法读取历史，请检查移动盘、Mac 版本和外出授权。'}
   }
-  function confirmShell(p:Project){
+  async function openTarget(t:Target){
+    const matching=live.filter(item=>item.projectId===t.mid)
+    const pane=matching.find(item=>item.id===t.last)??matching.find(item=>item.current)??matching[0]
+    if(pane){pick(pane.id);return}
+    modal.showModal()
+    const n=enter('new')
+    try{
+      const data=await rpc<Project[]>('projects')
+      if(n!==version)return
+      const p=data.find(x=>x.id===t.mid)
+      if(!p){note.textContent='该项目尚未登记或未授权。请检查移动盘和 Mac 的共享范围。';return}
+      projects=data
+      confirmShell(p,t.agent)
+    }catch{if(n===version)note.textContent='无法读取项目，请检查 Mac 是否已授权全部项目。'}
+  }
+  function confirmShell(p:Project,agent='zsh'){
+    providerChoice=agent
     project=p;enter('confirm');draw()
   }
   async function showProjects(folder='',newShell=false){
@@ -232,7 +265,10 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
     const p=items.find(p=>p.id===id)
     trigger.textContent=p?p.project+' · '+items.filter(x=>groupId(x)===groupId(p)).length+' 个终端　⌄':'选择项目或终端　⌄'
     countProjects()
-    if(initial){
+    if(target){
+      const t=target;target=undefined;initial=''
+      queueMicrotask(()=>void openTarget(t))
+    }else if(initial){
       const folder=initial;initial='';modal.showModal();void showProjects(folder)
     }else if(gainedSync&&modal.open&&mode==='live'&&catalogNotice.startsWith('尚未授权')){
       void showAll(true)

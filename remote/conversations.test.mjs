@@ -57,3 +57,31 @@ test('six live ERP shells, idle project search and new shell after permission ch
   assert.deepEqual(calls.at(-1),['new-shell','ticket208'])
   assert.deepEqual(selected,[['created',true]])
 })
+
+test('board link uses exact project ID and remembered shell, idle projects require explicit launch',async t=>{
+ const route={mid:'erp2',folder:'same',agent:'AGYR',last:'right',time:Date.now()}
+ globalThis.sessionStorage={getItem:k=>k==='mini-project-target'?JSON.stringify(route):null,removeItem(){}}
+ t.after(()=>{delete globalThis.sessionStorage;delete globalThis.document})
+ const picked=[],calls=[]
+ const rpc=async(op,id,extra)=>{
+   calls.push([op,id,extra])
+   if(op==='projects')return [{id:'erp2',name:'B',folder:'same',ticket:'single',providers:['zsh','AGYR']}]
+   return {id:'new'}
+ }
+ const setup=()=>{
+   globalThis.document={body:new Element(),createElement:()=>new Element()}
+   return conversations(new Element(),rpc,id=>picked.push(id),new Map(),new Map())
+ }
+ const wrong={id:'other',projectId:'erp1',project:'A',directory:'same',agent:'shell'}
+ setup()([wrong,{...wrong,projectId:'erp2',id:'first'},{...wrong,projectId:'erp2',id:'right'}],'other')
+ await settle()
+ assert.deepEqual(picked,['right'])
+ assert.equal(calls.length,0)
+ setup()([wrong],'other')
+ await settle()
+ assert.equal(calls.length,1)
+ const list=document.body.children[0].children.at(-1)
+ await list.children[0].onclick()
+ assert.deepEqual(calls.at(-1),['new-shell','single',{provider:'AGYR'}])
+ assert.deepEqual(picked,['right','new'])
+})
