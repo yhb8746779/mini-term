@@ -93,6 +93,7 @@ class View {
   screen=element('article',this.root)
   notice=element('small',this.root)
   draft=element('textarea',this.root)
+  receipt=element('small',this.root)
   keys=element('nav',this.root)
   term=new Terminal({disableStdin:true,cols:80,rows:24,fontSize:12,scrollback:4000,theme:{background:'#10171f'}})
   picker?:ReturnType<typeof createPicker>
@@ -172,6 +173,11 @@ class View {
 
   constructor(p:Pane) {
     this.id=p.id
+    this.receipt.hidden=true
+    this.receipt.setAttribute('role','status')
+    this.keys.addEventListener('mousedown',event=>{
+      if(document.activeElement===this.draft)event.preventDefault()
+    })
     const viewport=element('div',this.screen)
     this.term.open(viewport)
     if(remote){
@@ -271,31 +277,54 @@ class View {
     catch (e) {this.notice.textContent=e instanceof Error && e.message==='local-input'
       ? '请先结束电脑上尚未提交的输入' : '权限变更失败，请检查连接'}
   }
+  report(message:string){
+    this.receipt.hidden=false
+    this.receipt.textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false})+' · '+message
+    this.receipt.scrollIntoView({block:'nearest'})
+  }
   async send(data:string,draft:boolean,submit=false){
     if(this.busy)return
-    if(!navigator.onLine || performance.now()>=this.fresh || (!mac&&!this.grant)){
-      this.notice.textContent=!this.grant&&this.readonlyHint?this.readonlyHint:'连接未就绪，未发送。请等待重新连接。'
-      this.notice.scrollIntoView({block:'nearest'})
-      this.notice.animate?.([{opacity:0.3},{opacity:1}],{duration:350})
+    if(!navigator.onLine||document.hidden||(remote&&!wire?.connected())){
+      this.report('手机未连接，未发送。请等连接恢复。')
       return
     }
     if(draft)data=flattenDraft(data)
-    if(!data){this.notice.textContent='请先输入内容，空行请点回车';return}
+    if(!data){this.report('请先输入内容，空行请点回车');return}
     if(draft && (new TextEncoder().encode(data).length>1024 || /[\x00-\x1f\x7f]/.test(data))){
-      this.notice.textContent='合并后最多 1024 字节，控制键请单独点击。'
+      this.report('合并后最多 1024 字节，控制键请单独点击。')
       return
     }
     this.busy=true
     this.enable()
-    const grant=this.grant
     const ticket=++this.request
+    if(performance.now()>=this.fresh||(!mac&&!this.grant)){
+      this.report('正在确认当前终端的输入权限…')
+      try{
+        const frame=await rpc<Frame>('read',this.id,{after:this.seq})
+        if(ticket!==this.request||views.get(this.id)!==this||document.hidden||!navigator.onLine)throw Error('stale')
+        if(!mac&&!frame.grant){
+          this.report(frame.waitingForLocal?'Mac 正在输入，未发送。':'终端只读，未发送。')
+          this.busy=false
+          this.enable()
+          return
+        }
+        this.grant=frame.grant
+        this.ack=frame.ack
+      }catch{
+        this.busy=false
+        this.lock()
+        this.report('未能确认终端连接，未发送。')
+        return
+      }
+    }
+    const grant=this.grant
     const first=this.ack+1
     let wrote=false
-    this.notice.textContent='发送中…'
+    this.report('正在写入 Mac 终端…')
     const write=async(text:string,event:number)=>{
       if(ticket!==this.request||views.get(this.id)!==this||grant!==this.grant||!navigator.onLine||document.hidden)throw Error('stale')
       const result=await rpc<{ack:number}>('input',this.id,{data:text,event,grant})
-      if(!mac && result.ack!==event) throw Error('ack')
+      if(!mac && (result.ack!==event||('duplicate' in result&&result.duplicate))) throw Error('ack')
       this.ack=result.ack
     }
     try {
@@ -303,15 +332,16 @@ class View {
       wrote=true
       if(draft)this.draft.value=''
       if(submit){
+        this.report('Mac 已收到文字，正在发送回车…')
         // Let interactive CLIs finish processing pasted text before Enter.
         await new Promise(done=>setTimeout(done,160))
         await write('\r',first+1)
       }
       this.bottom()
-      this.notice.textContent=submit?'已发送并按回车':draft?'已输入，尚未按回车':'按键已送达'
+      this.report(submit?'Mac 终端已收到文字和回车，等待程序响应':draft?'已输入，尚未按回车':'按键已送达')
     } catch {
       this.lock()
-      this.notice.textContent=wrote?'文字已输入，回车未确认，请检查终端，勿重复发送。':'未确认送达，请核对终端。不会自动重发。'
+      this.report(wrote?'文字已输入，回车未确认，请检查终端，勿重复发送。':'未确认送达，请核对终端。不会自动重发。')
     } finally {
       this.busy=false
       this.enable()
@@ -326,7 +356,7 @@ class View {
     this.allow.disabled=!p.online
     this.allow.textContent=p.writable?'撤销输入':'授权 60 秒'
     this.allow.dataset.op=p.writable?'readonly':'allow'
-    const start=performance.now()
+    const start=performance.now(),request=this.request
     const frame=await rpc<Frame>('read',p.id,{after:this.seq})
     if(views.get(p.id)!==this) return
     const tail=!this.seq||frame.reset||this.follow
@@ -347,7 +377,7 @@ class View {
       }
     }
     this.seq=frame.seq
-    if(!this.busy) {
+    if(!this.busy&&request===this.request) {
       this.title.textContent=label+(frame.grant?'可输入':p.shared?'只读':'未共享')
       this.readonlyHint=frame.waitingForLocal?'Mac 输入中，停止约 1.2 秒后自动恢复。未发送。':'当前只读，未发送。请在 Mac「手机共享」找到 PID '+p.pid+(p.sync?'，点「恢复手机输入」。旧版点「外出授权 4 小时」。':'，授权输入。')
       if(remote&&!frame.grant)this.notice.textContent=this.readonlyHint
