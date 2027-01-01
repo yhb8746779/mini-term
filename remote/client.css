@@ -71,3 +71,8 @@ dialog{background:#132233;color:#e5f1fb;border-radius:20px;border:1px solid #355
 .phone .choose-chat[hidden]+.shell-add{display:none}
 .conversations .switcher button{padding-inline:5px;font-size:13px;white-space:nowrap}
 .conversation-list .confirm-shell{background:#194439;border:1px solid #53ba9c;border-radius:10px}
+.conversation-list .project-actions{display:flex;gap:8px;padding:0 8px 12px;border-bottom:1px solid #2a404f}
+.conversation-list button:has(+.project-actions){border-bottom:0;padding-bottom:8px}
+.conversation-list .project-actions button{width:auto;flex:1;border:1px solid #375567;border-radius:8px;text-align:center;padding:6px;background:#1b3344;color:#c7dced}
+.conversation-list .project-actions button:first-child{color:#96e8d5;background:#153a3a}
+.phone nav button.locked {opacity:.62}

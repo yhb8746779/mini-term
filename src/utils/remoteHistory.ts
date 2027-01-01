@@ -15,6 +15,7 @@ const tickets=new Map<string,string>()
 const options=new Map<string,Choice>()
 const projects=new Map<string,string>()
 const opened=new Map<string,DesktopShare>()
+let currentScope=false
 let mirror=false
 const automatic=new Set<DesktopShare>()
 export function mirroring(id:string,path:string){
@@ -34,6 +35,14 @@ let until=0
 let launched=0
 let timer:number|undefined
 export const historyAvailable=()=>Date.now()<until
+export function restoreInput(id:string,path:string,s:DesktopShare){
+  return mirroring(id,path)&&automatic.has(s)&&s.shared&&s.allowTravel(until)
+}
+export function historyStatus(){
+  if(!historyAvailable())return null
+  const count=useAppStore.getState().config.projects.filter(p=>projects.get(p.id)===p.path).length
+  return {currentScope,mirror,count,minutes:Math.ceil((until-Date.now())/60000)}
+}
 export function endHistory(){
   clearTimeout(timer)
   mirror=false
@@ -53,6 +62,7 @@ export function permitHistory(currentOnly:boolean,sync=false){
     if(!currentOnly||p.id===activeProjectId)projects.set(p.id,p.path)
   }
   if(!projects.size)return false
+  currentScope=currentOnly
   mirror=sync
   launched=0
   until=Date.now()+4*3600000

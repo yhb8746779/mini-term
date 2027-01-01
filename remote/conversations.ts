@@ -32,6 +32,10 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
   let live:Live[]=[],chosen='',mode='live',provider='全部',version=0,pending=false
   let projects:Project[]=[],history:History[]=[],project:Project|undefined
   let initial=''
+  let catalogNotice=''
+  function countProjects(){
+    active.textContent='项目 ('+new Set([...live.map(groupId),...projects.map(p=>p.id)]).size+')'
+  }
   try{initial=sessionStorage.getItem('mini-open-history')||'';sessionStorage.removeItem('mini-open-history')}catch{}
   const select=(id:string,resumed=false)=>{modal.close();pick(id,resumed)}
   function row(label:string,sub:string,selected=false){
@@ -100,8 +104,10 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
         row(p.name,p.folder+'   ›').onclick=()=>void showHistory(p)
       }
     }else{
-      if(live.length&&!live.some(p=>p.sync))note.textContent='双端同步未开启。要显示同项目的其他 zsh，请在 Mac「手机共享」勾选双端同步，选择项目范围并确认授权。'
-      for(const [key,items] of groupByProject(live)){
+      countProjects()
+      note.textContent=catalogNotice||(live.length&&!live.some(p=>p.sync)?'已授权项目可以新建 Shell。已有终端需在 Mac 开启共享或双端同步。':'')
+      const groups=groupByProject(live)
+      for(const [key,items] of groups){
         const p=items[0]
         const labels=tabLabels(items,aliases)
         const matches=items.filter((item,i)=>match(search.value,item.project,item.directory,item.agent,item.tab,item.pane||'',labels[i],shellLabel(item)))
@@ -110,8 +116,19 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
         const b=row(p.project,items.length+' 个终端 · '+labels.join(' / ')+' · '+p.directory,items.some(m=>m.id===chosen))
         b.onclick=()=>select(target.id)
       }
+      for(const p of projects){
+        if(groups.has(p.id)||!match(search.value,p.name,p.folder))continue
+        const b=row(p.name,'暂无共享终端 · '+p.folder)
+        b.onclick=()=>confirmShell(p)
+        const actions=add(list,'div')
+        actions.className='project-actions'
+        const start=add(actions,'button','＋ 新建 Shell')
+        start.onclick=()=>confirmShell(p)
+        const restore=add(actions,'button','恢复历史')
+        restore.onclick=()=>void showHistory(p)
+      }
     }
-    if(!list.children.length)note.textContent=search.value?'没有匹配结果':mode==='live'?'暂无共享终端，可点「新建 Shell」或「恢复历史」。':'暂无可用记录'
+    if(!list.children.length&&!(mode==='live'&&catalogNotice))note.textContent=search.value?'没有匹配结果':mode==='live'?'暂无共享终端，可点「新建 Shell」或「恢复历史」。':'暂无可用记录'
     list.scrollTop=0
   }
   function enter(next:string){
@@ -126,6 +143,30 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
     filters.replaceChildren();list.replaceChildren()
     note.textContent='正在读取…'
     return ++version
+  }
+  async function showAll(keepSearch=false){
+    const query=search.value
+    const n=enter('live')
+    if(keepSearch)search.value=query
+    catalogNotice='正在读取 Mac 已授权项目…'
+    projects=[]
+    draw()
+    try{
+      const data=await rpc<Project[]>('projects')
+      if(n!==version)return
+      projects=data
+      catalogNotice=''
+    }catch(error){
+      if(n!==version)return
+      catalogNotice=error instanceof Error&&error.message==='disabled'
+        ?'尚未授权新建 Shell。请在 Mac「手机共享」选择「同步全部项目」并确认 4 小时。旧版请先勾选双端同步，再选全部项目。'
+        :'项目读取失败，点「项目」重试。'
+    }
+    const top=list.scrollTop
+    draw();list.scrollTop=top
+    if(catalogNotice.startsWith('尚未授权'))setTimeout(()=>{
+      if(n===version&&modal.open&&!document.hidden)void showAll(true)
+    },4000)
   }
   async function showHistory(p:Project){
     project=p;history=[]
@@ -162,8 +203,8 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
       note.textContent=denied?'手机已连接，Mac 尚未授权新建 Shell 和恢复对话。重启 Mini-Term 后需要重新授权。':'暂时无法读取项目，请检查 Mac 连接。新建 Shell 需要 0.2.69 或更高版本。'
       if(denied){
         add(list,'p','1. 在 Mac 打开「手机共享」。')
-        add(list,'p','2. 要自动共享已有的空白 zsh 和新终端，请勾选「双端同步」。仅需手机新建时可不勾选。')
-        add(list,'p','3. 选「当前项目」或「全部项目」，再点「确认授权 4 小时」。')
+        add(list,'p','2. 选择「同步全部项目」。旧版请先勾选「双端同步」，再选「全部项目」。')
+        add(list,'p','3. 确认同步 4 小时。仅授权单个终端不能新建 Shell。')
       }
       const retry=add(list,'button',denied?'已授权，重新读取项目':'重试')
       retry.className='confirm-shell'
@@ -174,19 +215,27 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
   browse.onclick=()=>{if(!pending)void showProjects()}
   create.onclick=()=>{if(!pending)void showProjects('',true)}
   shortcut.onclick=()=>{if(!pending){modal.showModal();void showProjects('',true)}}
-  active.onclick=()=>{if(!pending){enter('live');draw()}}
+  active.onclick=()=>{if(!pending)void showAll()}
   search.oninput=draw
   close.onclick=()=>modal.close()
   modal.onclose=()=>{version++;list.replaceChildren();history=[];projects=[];search.value=''}
-  trigger.onclick=()=>{modal.showModal();enter('live');draw()}
+  trigger.onclick=()=>{modal.showModal();void showAll()}
   return (items:Live[],id:string)=>{
-    const changed=JSON.stringify(live)!==JSON.stringify(items)||chosen!==id
+    const gainedSync=!live.some(p=>p.sync)&&items.some(p=>p.sync)
+    const changed=chosen!==id||live.length!==items.length||items.some((p,i)=>{
+      const old=live[i]
+      return p.id!==old.id||p.projectId!==old.projectId||p.project!==old.project||p.directory!==old.directory||
+        p.agent!==old.agent||p.tab!==old.tab||p.pane!==old.pane||p.shellTitle!==old.shellTitle||
+        p.current!==old.current||p.sync!==old.sync||p.pid!==old.pid
+    })
     live=items;chosen=id
     const p=items.find(p=>p.id===id)
     trigger.textContent=p?p.project+' · '+items.filter(x=>groupId(x)===groupId(p)).length+' 个终端　⌄':'选择项目或终端　⌄'
-    active.textContent='共享项目 ('+groupByProject(items).size+')'
+    countProjects()
     if(initial){
       const folder=initial;initial='';modal.showModal();void showProjects(folder)
-    }else if(changed&&modal.open&&mode==='live')draw()
+    }else if(gainedSync&&modal.open&&mode==='live'&&catalogNotice.startsWith('尚未授权')){
+      void showAll(true)
+    }else if(changed&&modal.open&&mode==='live'){const top=list.scrollTop;draw();list.scrollTop=top}
   }
 }

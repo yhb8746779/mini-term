@@ -27,3 +27,9 @@ test('rename checks pane and process and survives split traversal',()=>{
 test('swipe skips taps and vertical gestures',()=>{
  assert.deepEqual([[88,0],[-90,12],[14,1],[80,69]].map(([x,y])=>swipeStep(x,y)),[-1,1,0,0])
 })
+
+import {isTerminalReply} from '../src/utils/terminalReply.ts'
+test('focus notifications do not revoke phone input, actual typing still does',()=>{
+ for(const msg of ['\x1b[I','\x1b[O','\x1b[12;12R','\x1b[?1;2c'])assert.ok(isTerminalReply(msg))
+ for(const msg of ['输入','\r','\x03','\x1b[A','\x1b[Ihello','a\x1b[O'])assert.ok(!isTerminalReply(msg))
+})

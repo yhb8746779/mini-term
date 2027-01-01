@@ -137,6 +137,7 @@ class View {
   grant:string|null=null
   fresh=0
   busy=false
+  readonlyHint=""
   id:string
   share:HTMLButtonElement
   allow:HTMLButtonElement
@@ -215,7 +216,10 @@ class View {
   enable(){
     const disabled=this.busy || performance.now()>=this.fresh || (!mac && !this.grant)
     this.draft.readOnly=this.busy
-    for(const b of this.keys.querySelectorAll('button')) b.disabled=disabled
+    for(const b of this.keys.querySelectorAll('button')){
+      b.disabled=remote?this.busy:disabled
+      b.classList.toggle('locked',disabled)
+    }
   }
   async change(op:string){
     try {await rpc(op,this.id)}
@@ -224,11 +228,13 @@ class View {
   }
   async send(data:string,draft:boolean,submit=false){
     if(this.busy)return
-    if(!data){this.notice.textContent='请先输入内容，空行请点回车';return}
     if(!navigator.onLine || performance.now()>=this.fresh || (!mac&&!this.grant)){
-      this.notice.textContent=this.grant?'连接未就绪，请稍后重试':'只读，请在 Mac 授权输入'
+      this.notice.textContent=!this.grant&&this.readonlyHint?this.readonlyHint:'连接未就绪，未发送。请等待重新连接。'
+      this.notice.scrollIntoView({block:'nearest'})
+      this.notice.animate?.([{opacity:0.3},{opacity:1}],{duration:350})
       return
     }
+    if(!data){this.notice.textContent='请先输入内容，空行请点回车';return}
     if(draft && (new TextEncoder().encode(data).length>1024 || /[\x00-\x1f\x7f]/.test(data))){
       this.notice.textContent='请发送单行文本，最多 1024 字节。控制键请单独点击。'
       return
@@ -267,7 +273,7 @@ class View {
   }
   async update(p:Pane){
     this.picker?.update(!!p.files)
-    this.title.textContent=shellLabel(p)+(p.activity&&p.activity!=='idle'?' · '+activity(p)[1]:'')+' · '+(p.writable?'可输入':p.shared?'只读':'未共享')+
+    const label=shellLabel(p)+(p.activity&&p.activity!=='idle'?' · '+activity(p)[1]:'')+' · '+
       (mac && p.online?' · 手机在线':'')
     this.share.textContent=p.shared?'暂停共享':'开启共享'
     this.share.dataset.op=p.shared?'pause':'share'
@@ -295,8 +301,10 @@ class View {
     }
     this.seq=frame.seq
     if(!this.busy) {
-      if(remote&&!frame.grant&&!this.notice.textContent)this.notice.textContent='当前只读，请在 Mac「手机共享」找到 PID '+p.pid+' 授权输入'
-      if(frame.grant&&this.notice.textContent?.startsWith('当前只读'))this.notice.textContent=''
+      this.title.textContent=label+(frame.grant?'可输入':p.shared?'只读':'未共享')
+      this.readonlyHint='当前只读，未发送。请在 Mac「手机共享」找到 PID '+p.pid+(p.sync?'，点「恢复手机输入」。旧版点「外出授权 4 小时」。':'，授权输入。')
+      if(remote&&!frame.grant)this.notice.textContent=this.readonlyHint
+      if(frame.grant&&/^(当前只读|连接未就绪)/.test(this.notice.textContent||''))this.notice.textContent='已连接，可以输入'
       this.ack=this.grant===frame.grant?Math.max(this.ack,frame.ack):frame.ack
       this.grant=frame.grant
       this.fresh=start+2400
@@ -390,7 +398,7 @@ async function join(){
     empty.hidden=true;selector.hidden=true
     element('small',welcome,'MINITERM　/　REMOTE')
     element('h1',welcome,'连接 Mac 上的终端')
-    element('p',welcome,'1　打开 Mini-Term，点击右下角「手机共享」，选择「开启配对」。')
+    element('p',welcome,'1　打开 Mini-Term，点击设置旁的「手机共享」，选择「开启配对」。')
     element('p',welcome,'2　用手机相机扫描二维码，或在下方粘贴 Mac 生成的配对链接。')
     element('p',welcome,'3　在 Mac 选择共享的分屏。默认只读，需要输入时另行授权。')
     const field=element('input',welcome)

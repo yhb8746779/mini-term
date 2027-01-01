@@ -1,5 +1,5 @@
 import type {SplitNode} from './types';
-import {syncLive,mirroring,endHistory,permitHistory,historyAvailable,historyRequest} from './utils/remoteHistory';
+import {restoreInput,syncLive,mirroring,endHistory,permitHistory,historyStatus,historyRequest} from './utils/remoteHistory';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -184,7 +184,7 @@ export function RemotePanel() {
   const [list,setList] = useState<ReturnType<typeof rows>>([]);
   const [travelConfirm,confirmTravel]=useState('')
   const [qr,setQr] = useState('');
-  const [sync,setSync]=useState(false)
+  const access=historyStatus()
   const [scope,setScope]=useState('')
   const [note,setNote] = useState('');
   const [,render] = useState(0);
@@ -207,6 +207,7 @@ export function RemotePanel() {
   async function start() {
     stop();
     confirmTravel('');
+    setScope('');
     setQr('');
     setNote('');
     const token = generation;
@@ -233,7 +234,7 @@ export function RemotePanel() {
 
   const anchor = useRef<HTMLDivElement>(null);
   useEffect(()=>{
-    if (!open) {confirmTravel('');setScope('');setSync(false); return;}
+    if (!open) {confirmTravel('');setScope(''); return;}
     const outside=(e:PointerEvent)=>{if(!anchor.current?.contains(e.target as Node))setOpen(false)};
     const escape=(e:KeyboardEvent)=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(false)}
@@ -264,23 +265,34 @@ export function RemotePanel() {
         {qr && <img src={qr} alt="手机配对二维码"/>}
         <button onClick={()=>void writeText(link!.url).then(()=>setNote('链接已复制'),()=>setNote('复制失败'))}>复制配对链接</button>
       </>}
-      {historyAvailable()?<button onClick={()=>{endHistory();update()}}>撤销外出恢复并停止自动共享</button>:
-        status==='connected' && <div>
-          <strong>外出恢复 · 可新建 Shell · 4 小时</strong>
-          <label style={{display:'block',marginTop:8}}><input type="checkbox" checked={sync} onChange={e=>{setSync(e.target.checked);setScope('')}}/> 双端同步 · 自动共享已有和新开的终端</label>
-          <div style={{display:'flex',gap:8,marginTop:6}}>
-            <button onClick={()=>setScope('current')}>当前项目</button>
-            <button onClick={()=>setScope('all')}>全部项目</button>
-          </div>
+      <div className="remote-access">
+        {access && <>
+          <strong>{access.currentScope?'所选项目':'全部项目'} · {access.mirror?'双端同步已开启':'已允许新建和恢复'} · 剩余 {access.minutes} 分钟</strong>
+          <div>已授权 {access.count} 个项目 · 正在共享 {list.filter(p=>p.shared).length} 个终端</div>
+          <small>同一手机重连有效。退出 Mini-Term 后需重新配对授权。</small>
+          <button onClick={()=>{endHistory();setScope('');update()}}>撤销项目授权并停止自动共享</button>
+        </>}
+        {!access && status!=='connected' && <span>请先在手机打开远程端并保持连接，再开启全部项目同步。</span>}
+        {status==='connected' && (!access||access.currentScope||!access.mirror) && <>
+          <strong>外出使用 · 手机和 Mac 双端同步</strong>
+          <small>这台手机可查看已有终端和历史标题、新建 zsh、恢复对话，并以你的 Mac 账号执行命令。请确认手机由你持有。</small>
+          <button className="remote-all" onClick={()=>setScope('all')}>同步全部项目（含未打开项目）</button>
+          {!access && <div style={{display:'flex',gap:6}}>
+            <button onClick={()=>setScope('current')}>仅同步当前项目</button>
+            <button onClick={()=>setScope('launch')}>全部项目仅新建和恢复</button>
+          </div>}
           {scope && <div>
-            <p>允许本次配对的手机查看{scope==='all'?'全部已登记项目':'当前项目'}的历史标题、恢复对话、新建并操作 zsh 终端。手机可用你的 Mac 账号执行命令。{sync?'此范围内的终端均可查看并输入，两端会跟随切换。':'不会共享其他终端。'}</p>
-            <button onClick={()=>{
-              if(status==='connected'&&!permitHistory(scope==='current',sync))setNote('请先在 Mac 选择项目')
+            <p>{scope==='current'?'仅当前项目':'全部已登记项目'} · {scope==='launch'?'不会自动共享已有终端':'自动共享已有和新开的终端，允许手机输入，两端跟随切换'}。{access?'将替换原授权。':''}</p>
+            <button className="remote-all" onClick={()=>{
+              if(status!=='connected'){setNote('手机已离线，请重连后再确认');return}
+              setNote(permitHistory(scope==='current',scope!=='launch')?'':'未找到项目，请先在 Mac 选择项目')
               setScope('');update()
-            }}>确认授权 4 小时</button>
+            }}>确认{scope==='all'?'同步全部项目':scope==='current'?'同步当前项目':'新建和恢复'} 4 小时</button>
             <button onClick={()=>setScope('')}>取消</button>
           </div>}
-        </div>}
+        </>}
+      </div>
+      <strong>单个终端 · 只影响下方对应的 Shell</strong>
       {note && <small>{note}</small>}
       <small>开启共享将公开当前屏幕和最近 300 行。授权后手机可直接操作终端，请先确认输入行已清空。</small>
       {!list.length && <p>暂无已打开的终端</p>}
@@ -289,7 +301,7 @@ export function RemotePanel() {
         if (!s || s.id!==row.id) return null;
         return <div key={s.id} style={{borderTop:'1px solid var(--border-strong)',paddingTop:8}}>
           <div>{row.project} / {row.directory} · {row.tab} · 分屏 {row.split} · {row.pane} #{row.shellIndex}</div>
-          <small>{row.agent} · PID {row.pid} · {s.online?'手机查看中':s.travel?'外出可输入':s.shared?'只读共享':'未共享'}</small>
+          <small>{row.agent} · PID {row.pid} · {s.online?(s.grant?'手机查看中 · 可输入':'手机查看中 · 只读'):s.travel?'外出可输入':s.shared?'只读共享':'未共享'}</small>
           <div style={{display:'flex',flexWrap:'wrap',gap:12,marginTop:6}}>
             <button disabled={status==='closed'} onClick={()=>{s.toggle(!s.shared);update();}}>
               {s.shared?'暂停共享':'开启共享'}</button>
@@ -307,10 +319,15 @@ export function RemotePanel() {
               }catch{setNote('无法读取该项目目录')}
               update()
             }}>{s.files?'停止文件选择':'允许选择项目文件'}</button>}
-            {s.shared && status==='connected' && !s.travel && <button onClick={()=>confirmTravel(s.id)}>外出授权 4 小时</button>}
+            {s.shared && status==='connected' && !s.travel && row.sync && <button onClick={()=>{
+              const p=useAppStore.getState().config.projects.find(p=>p.id===row.projectId)
+              setNote(p&&restoreInput(p.id,p.path,s)?'已恢复输入，沿用原授权到期时间':'请停止本机输入，稍后再试')
+              update()
+            }}>恢复手机输入（至同步结束）</button>}
+            {s.shared && status==='connected' && !s.travel && !row.sync && <button onClick={()=>confirmTravel(s.id)}>仅此终端 4 小时</button>}
             {s.shared && status==='connected' && travelConfirm===s.id && <div>
               <p>手机能以当前 Mac 用户身份操作此终端。仅在确认手机由你持有且输入行已清空时授权。同一浏览器重连可恢复，本地输入或暂停共享立即取消。</p>
-              <button onClick={()=>{if(!s.allowTravel())setNote('本机输入中，请稍后重试');confirmTravel('')}}>确认允许 4 小时</button>
+              <button onClick={()=>{if(!s.allowTravel())setNote('本机输入中，请稍后重试');confirmTravel('')}}>确认仅此终端 4 小时</button>
               <button onClick={()=>confirmTravel('')}>取消</button>
             </div>}
           </div>

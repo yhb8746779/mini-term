@@ -1,3 +1,4 @@
+import {isTerminalReply} from './terminalReply';
 /**
  * 终端实例缓存：在 React 组件卸载/重新挂载期间保持 xterm.js Terminal 存活。
  *
@@ -554,8 +555,7 @@ export function getOrCreateTerminal(ptyId: number): CachedTerminal {
   // 用户输入 → PTY
   const onDataDisp = term.onData((data) => {
     term.scrollToBottom();
-    // xterm replies to TUI cursor, device and colour queries without a local keystroke.
-    if (/^\x1b(?:\[\??\d+;\d+R|\[[?>][\d;]+c|\[0n|\](?:10|11|12);rgb:[\da-fA-F/]+(?:\x07|\x1b\\))$/.test(data)) {
+    if (isTerminalReply(data)) {
       void queueWrite(ptyId, data);
       return;
     }
