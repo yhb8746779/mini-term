@@ -149,3 +149,15 @@ export function shellTabs(trigger:HTMLButtonElement,pick:(id:string)=>void,
   }
   return {update,recent,aliases,clear(){bar.hidden=true;strip.replaceChildren();modal.close();aliases.clear();recent.clear()}}
 }
+
+// Same-tab navigation only. Never write frames, grants or pairing material to the board.
+export function boardShortcuts(panes:Live[],aliases:Map<string,string>){
+  const shortcuts:{mid:string;id:string;label:string}[]=[]
+  for(const group of groupByProject(panes).values()){
+    const labels=tabLabels(group,aliases)
+    group.forEach((p,i)=>{
+      if(p.projectId)shortcuts.push({mid:p.projectId,id:p.id,label:labels[i]})
+    })
+  }
+  return shortcuts
+}

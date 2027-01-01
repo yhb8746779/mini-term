@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {groupByProject,tabLabels,activity,swipeStep} from './shellTabs.ts'
+import {boardShortcuts,groupByProject,tabLabels,activity,swipeStep} from './shellTabs.ts'
 import {renameSharedPane,remoteSessions} from '../src/utils/remoteSessions.ts'
 const panes=['antigravity','antigravity','codex','shell','shell','grok'].map((aiProvider,i)=>({
  id:'pane'+i,ptyId:i+1,shellName:'zsh',aiProvider,status:i?'idle':'ai-generating'}))
@@ -32,4 +32,11 @@ import {isTerminalReply} from '../src/utils/terminalReply.ts'
 test('focus notifications do not revoke phone input, actual typing still does',()=>{
  for(const msg of ['\x1b[I','\x1b[O','\x1b[12;12R','\x1b[?1;2c'])assert.ok(isTerminalReply(msg))
  for(const msg of ['输入','\r','\x03','\x1b[A','\x1b[Ihello','a\x1b[O'])assert.ok(!isTerminalReply(msg))
+})
+
+test('board links include only project, live pane ID and displayed label',()=>{
+ const list=rows(group).slice(0,2).map(p=>({...p,grant:'private'}))
+ assert.deepEqual(boardShortcuts([...list,{...list[0],projectId:''}],new Map()),[
+  {mid:'a',id:'s0',label:'AGYR ①'},{mid:'a',id:'s1',label:'AGYR ②'}
+ ])
 })

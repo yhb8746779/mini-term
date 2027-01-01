@@ -32,7 +32,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
   let live:Live[]=[],chosen='',mode='live',provider='全部',version=0,pending=false
   let projects:Project[]=[],history:History[]=[],project:Project|undefined
   let initial='',providerChoice='zsh'
-  type Target={mid:string;folder:string;agent?:string;last?:string}
+  type Target={mid:string;folder:string;agent?:string;last?:string;pane?:string}
   let target:Target|undefined
   try{
     const saved=sessionStorage.getItem('mini-project-target')
@@ -195,8 +195,24 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
   }
   async function openTarget(t:Target){
     const matching=live.filter(item=>item.projectId===t.mid)
-    const pane=matching.find(item=>item.id===t.last)??matching.find(item=>item.current)??matching[0]
+    const pane=t.pane?matching.find(item=>item.id===t.pane):
+      matching.find(item=>item.id===t.last)??matching.find(item=>item.current)??matching[0]
     if(pane){pick(pane.id);return}
+    if(t.pane&&matching.length){
+      modal.showModal()
+      enter('target')
+      search.hidden=true
+      title.textContent=matching[0].project
+      note.textContent='所选对话已关闭或暂停共享，请选择当前可用的终端。'
+      const labels=tabLabels(matching,aliases)
+      matching.forEach((item,i)=>{
+        row(labels[i],shellLabel(item)).onclick=()=>{
+          if(live.some(p=>p.projectId===t.mid&&p.id===item.id))select(item.id)
+          else note.textContent='这条对话已关闭，请重新选择。'
+        }
+      })
+      return
+    }
     modal.showModal()
     const n=enter('new')
     try{
@@ -206,6 +222,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
       if(!p){note.textContent='该项目尚未登记或未授权。请检查移动盘和 Mac 的共享范围。';return}
       projects=data
       confirmShell(p,t.agent)
+      if(t.pane)note.textContent='所选对话已关闭或暂停共享，可新建终端或选择「恢复历史」。'
     }catch{if(n===version)note.textContent='无法读取项目，请检查 Mac 是否已授权全部项目。'}
   }
   function confirmShell(p:Project,agent='zsh'){

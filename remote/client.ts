@@ -1,7 +1,7 @@
 import {copyPanel,outputText,selectedText,directSelection} from './outputCopy'
 import {flattenDraft} from './draft'
 import {agyrMenu} from './agyrMenu'
-import {shellTabs,groupId,activity,type Live} from './shellTabs'
+import {boardShortcuts,shellTabs,groupId,activity,type Live} from './shellTabs'
 import {conversations,shellLabel} from './conversations'
 import {createPicker} from './filePicker'
 import {pairing} from './pairing'
@@ -45,6 +45,13 @@ trigger.hidden=true
 let focusing=0
 let revision=0
 let livePanes:Pane[]=[]
+let lastShortcuts=''
+function rememberShortcuts(panes:Pane[]){
+  if(!wire||!bars)return
+  const data=JSON.stringify({expires:wire.identity.expires,items:boardShortcuts(panes,bars.aliases)})
+  if(data===lastShortcuts)return
+  try{sessionStorage.setItem('mini-pane-links',data);lastShortcuts=data}catch{}
+}
 const drafts=new Map<string,string>()
 let linked=new Set<string>()
 function choose(id:string,resumed=false){
@@ -466,6 +473,7 @@ async function poll(){
     if(list.length&&!list.some(p=>p.id===selected)){selected=list[0].id;rememberPane()}
     if(remote){
       trigger.hidden=false;bars?.update(list,selected);picker?.(list,selected)
+      rememberShortcuts(list)
       const activeProject=list.find(p=>p.id===selected)?.projectId
       if(activeProject)try{sessionStorage.setItem('mini-last-'+activeProject,selected)}catch{}
     }
@@ -549,8 +557,9 @@ async function join(){
   const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('miniterm-remote-v1'):null
   const forget=element('button',header,'忘记配对')
   const expiry=setTimeout(()=>void clearPair(),Math.max(0,identity.expires-Date.now()))
-  function stop(){
+  function stop(leavePage=false){
     stopped=true;clearTimeout(expiry);bus?.close();wire?.close()
+    if(!leavePage)try{sessionStorage.removeItem('mini-pane-links')}catch{}
     for(const view of views.values())view.dispose()
     selector.hidden=true;trigger.hidden=true;drafts.clear();bars?.clear()
     document.querySelector<HTMLDialogElement>('.conversations')?.close()
@@ -587,7 +596,7 @@ async function join(){
   const check=setTimeout(()=>{
     if(!seen&&!stopped)empty.textContent='正在等待 Mac。若电脑已关闭共享或已重启，请在 Mac 重新开启配对并扫码。'
   },15000)
-  window.addEventListener('pagehide',()=>{clearTimeout(check);stop()})
+  window.addEventListener('pagehide',()=>{clearTimeout(check);stop(true)})
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
   function resume(){
     if(stopped||document.hidden)return

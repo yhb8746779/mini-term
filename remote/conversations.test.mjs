@@ -84,4 +84,17 @@ test('board link uses exact project ID and remembered shell, idle projects requi
  await list.children[0].onclick()
  assert.deepEqual(calls.at(-1),['new-shell','single',{provider:'AGYR'}])
  assert.deepEqual(picked,['right','new'])
+
+ const live=[wrong,...['first','right'].map(id=>({...wrong,projectId:'erp2',id}))]
+ route.pane='first'
+ setup()(live,'other')
+ await settle()
+ assert.deepEqual(picked,['right','new','first'])
+ route.pane='other'
+ setup()(live,'other')
+ await settle()
+ const modal=document.body.children[0]
+ assert.equal(modal.open,true)
+ assert.match(modal.children.at(-2).textContent,/已关闭/)
+ assert.deepEqual(picked,['right','new','first'])
 })
