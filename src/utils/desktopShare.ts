@@ -19,10 +19,13 @@ export class DesktopShare {
   private expires = 0;
   private travelUntil = 0;
   files = '';
-  get travel() { return this.shared && this.travelUntil > Date.now(); }
-  allowTravel(deadline=Infinity) {
-    if (!this.shared || this.pending || Date.now() < this.localUntil) return false;
+  private followLocal = false;
+  get waitingForLocal() { return this.shared && this.followLocal && this.travelUntil > Date.now() && Date.now() < this.localUntil; }
+  get travel() { return this.shared && this.travelUntil > Date.now() && !this.waitingForLocal; }
+  allowTravel(deadline=Infinity, followLocal=false) {
+    if (!this.shared || (!followLocal && (this.pending || Date.now() < this.localUntil))) return false;
     this.revoke();
+    this.followLocal = followLocal;
     this.travelUntil = Math.min(deadline, Date.now() + 4*3600_000);
     return true;
   }
@@ -42,17 +45,18 @@ export class DesktopShare {
 
   allow() {
     if (!this.online || this.pending || Date.now() < this.localUntil) return false;
-    this.travelUntil=0;
+    this.revoke();
     this.key = crypto.randomUUID();
     this.expires = Date.now() + 60000;
     this.ack = 0;
     return true;
   }
 
-  revoke() { this.key = null; this.travelUntil=0; }
+  revoke() { this.key = null; this.travelUntil=0; this.followLocal=false; }
   local() {
     this.localUntil = Date.now() + 1200;
-    this.revoke();
+    if(this.followLocal)this.key=null;
+    else this.revoke();
   }
   disconnect() {
     this.key=null;
@@ -95,7 +99,7 @@ export class DesktopShare {
       return {
         seq: this.seq, reset: snapshot && after !== 0,
         data: snapshot ? this.screen.snapshot() : this.frames.slice(after - floor).join(''),
-        cols: this.screen.cols, rows: this.screen.rows, grant, ack: this.ack,
+        cols: this.screen.cols, rows: this.screen.rows, grant, ack: this.ack, waitingForLocal:this.waitingForLocal,
       };
     }
     if (q.op !== 'input') return {error:'denied'};
@@ -111,7 +115,7 @@ export class DesktopShare {
     const deadline = Date.now() + 500;
     this.pending = this.send(this.ptyId, data, () => this.grant === grant && Date.now() < deadline)
       .then(() => ({ack: this.ack = event}))
-      .catch(() => { this.revoke(); return {error:'io'}; })
+      .catch(() => { if(this.key===grant)this.revoke(); return {error:'io'}; })
       .finally(() => { this.pending = undefined; });
     return this.pending;
   }

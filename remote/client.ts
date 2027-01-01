@@ -1,3 +1,4 @@
+import {agyrMenu} from './agyrMenu'
 import {shellTabs,groupId,activity,type Live} from './shellTabs'
 import {conversations,shellLabel} from './conversations'
 import {createPicker} from './filePicker'
@@ -9,7 +10,7 @@ import './client.css'
 
 type Pane = Live & {files?:boolean;shared:boolean;online:boolean}
 type Frame = {
-  reset:boolean; data:string; seq:number; rows:number; cols:number; ack:number; grant:string|null
+  reset:boolean; data:string; seq:number; rows:number; cols:number; ack:number; grant:string|null; waitingForLocal?:boolean
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(tag:K, parent:HTMLElement, text='') {
@@ -99,6 +100,31 @@ class View {
   resize?:ResizeObserver
   latest?:HTMLPreElement
   request=0
+  menu?:HTMLElement
+  menuList?:HTMLElement
+  menuTitle?:HTMLElement
+  previousMenu=''
+  renderMenu(){
+    if(!this.menu||!this.menuList||!this.menuTitle)return
+    const state=agyrMenu(this.term.buffer.active)
+    const key=state?JSON.stringify(state):''
+    if(key===this.previousMenu)return
+    const opening=!this.previousMenu
+    this.previousMenu=key
+    this.menu.hidden=!state
+    this.menuList.replaceChildren()
+    if(!state){this.follow=true;return}
+    if(opening)this.menu.scrollIntoView({block:'nearest'})
+    this.menuTitle.textContent='AGYR 历史 · '+state.prompt
+    let active:HTMLElement|undefined
+    for(const entry of state.entries){
+      const row=element('div',this.menuList,entry.label)
+      if(entry.selected){row.setAttribute('aria-current','true');active=row}
+    }
+    if(!state.entries.length)element('div',this.menuList,'暂无匹配，按退格修改搜索词')
+    if(active)this.menuList.scrollTop=active.offsetTop-(this.menuList.clientHeight-active.offsetHeight)/2
+    if(!active&&state.entries.length)this.menuTitle.textContent+=' · 请核对终端高亮'
+  }
   tailTop=0
   scrollToOutput(){
     const b=this.term.buffer.active
@@ -107,14 +133,14 @@ class View {
     const height=this.screen.querySelector('.xterm-screen')?.clientHeight||this.screen.scrollHeight
     const end=Math.ceil(height*(row+1)/this.term.rows)+12
     this.tailTop=Math.max(0,Math.min(this.screen.scrollHeight,end)-this.screen.clientHeight)
-    this.screen.scrollTop=this.tailTop
+    this.screen.scrollTop=this.previousMenu?0:this.tailTop
   }
   bottom(){
     this.follow=true
     this.term.scrollToBottom()
     this.scrollToOutput()
     this.screen.scrollLeft=0
-    if(this.latest)this.latest.scrollTop=this.latest.scrollHeight
+    if(this.latest)this.latest.scrollTop=this.previousMenu?0:this.latest.scrollHeight
   }
   refreshText(){
     if(!this.latest||this.latest.hidden)return
@@ -130,7 +156,8 @@ class View {
     const el=this.latest
     const end=el.scrollHeight-el.clientHeight-el.scrollTop<12
     el.textContent=lines.join('\n').trimEnd()||'等待终端输出…'
-    if(end)el.scrollTop=el.scrollHeight
+    if(this.previousMenu)el.scrollTop=0
+    else if(end)el.scrollTop=el.scrollHeight
   }
   seq=0
   ack=0
@@ -185,6 +212,23 @@ class View {
     this.allow=button(this.controls,'',()=>this.change(this.allow.dataset.op!))
     this.share.hidden=this.allow.hidden=!mac
     if(remote){
+      const menu=this.menu=element('div',this.root)
+      this.screen.before(menu)
+      menu.hidden=true
+      menu.className='agyr-menu'
+      this.menuTitle=element('strong',menu)
+      this.menuList=element('div',menu)
+      const actions=element('div',menu)
+      for(const [label,data] of [['↑ 上一条','\x1b[A'],['↓ 下一条','\x1b[B'],['确认','\r'],['退出','\x1b']]){
+        button(actions,label,()=>{
+          if(menu.hidden||!this.previousMenu||this.busy)return
+          if(data==='\r'||data==='\x1b'){
+            for(const b of actions.querySelectorAll('button'))b.disabled=true
+            setTimeout(()=>{for(const b of actions.querySelectorAll('button'))b.disabled=false},900)
+          }
+          void this.send(data,false)
+        })
+      }
       const output=this.latest=element('pre',this.root)
       this.screen.after(output)
       output.className='latest-output'
@@ -292,6 +336,7 @@ class View {
     if(frame.data) await new Promise<void>(done=>this.term.write(frame.data,done))
     if(views.get(p.id)!==this)return
     if(frame.data||frame.reset||!this.seq){
+      this.renderMenu()
       this.refreshText()
       if(tail){
         this.follow=true
@@ -302,9 +347,9 @@ class View {
     this.seq=frame.seq
     if(!this.busy) {
       this.title.textContent=label+(frame.grant?'可输入':p.shared?'只读':'未共享')
-      this.readonlyHint='当前只读，未发送。请在 Mac「手机共享」找到 PID '+p.pid+(p.sync?'，点「恢复手机输入」。旧版点「外出授权 4 小时」。':'，授权输入。')
+      this.readonlyHint=frame.waitingForLocal?'Mac 输入中，停止约 1.2 秒后自动恢复。未发送。':'当前只读，未发送。请在 Mac「手机共享」找到 PID '+p.pid+(p.sync?'，点「恢复手机输入」。旧版点「外出授权 4 小时」。':'，授权输入。')
       if(remote&&!frame.grant)this.notice.textContent=this.readonlyHint
-      if(frame.grant&&/^(当前只读|连接未就绪)/.test(this.notice.textContent||''))this.notice.textContent='已连接，可以输入'
+      if(frame.grant&&/^(当前只读|连接未就绪|Mac 输入中)/.test(this.notice.textContent||''))this.notice.textContent='已连接，可以输入'
       this.ack=this.grant===frame.grant?Math.max(this.ack,frame.ack):frame.ack
       this.grant=frame.grant
       this.fresh=start+2400
@@ -400,7 +445,7 @@ async function join(){
     element('h1',welcome,'连接 Mac 上的终端')
     element('p',welcome,'1　打开 Mini-Term，点击设置旁的「手机共享」，选择「开启配对」。')
     element('p',welcome,'2　用手机相机扫描二维码，或在下方粘贴 Mac 生成的配对链接。')
-    element('p',welcome,'3　在 Mac 选择共享的分屏。默认只读，需要输入时另行授权。')
+    element('p',welcome,'3　如选「配对并授权全部项目」，扫码即可操作。仅配对时，请在 Mac 选择授权范围。')
     const field=element('input',welcome)
     field.type='password';field.autocomplete='off';field.placeholder='配对链接 · 5 分钟内有效';field.setAttribute('aria-label','配对链接')
     const connect=element('button',welcome,'连接终端')

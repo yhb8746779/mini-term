@@ -29,14 +29,14 @@ export function syncLive(id:string,path:string,s:DesktopShare){
   if(automatic.has(s))return
   automatic.add(s)
   if(!s.shared)s.toggle(true)
-  s.allowTravel(until)
+  s.allowTravel(until,true)
 }
 let until=0
 let launched=0
 let timer:number|undefined
 export const historyAvailable=()=>Date.now()<until
 export function restoreInput(id:string,path:string,s:DesktopShare){
-  return mirroring(id,path)&&automatic.has(s)&&s.shared&&s.allowTravel(until)
+  return mirroring(id,path)&&automatic.has(s)&&s.shared&&s.allowTravel(until,true)
 }
 export function historyStatus(){
   if(!historyAvailable())return null

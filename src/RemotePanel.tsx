@@ -204,7 +204,10 @@ export function RemotePanel() {
     return ()=>{active=false; window.clearTimeout(timer);};
   },[open]);
 
-  async function start() {
+  const [pairAll,setPairAll]=useState(false)
+  async function start(all=false) {
+    setPairAll(all)
+    let grantOnFirstConnection=all
     stop();
     confirmTravel('');
     setScope('');
@@ -220,6 +223,10 @@ export function RemotePanel() {
         if (generation !== token) return;
         if (s === 'closed') { ++generation; link = undefined; }
         change(s);
+        if(s==='connected'&&grantOnFirstConnection){
+          grantOnFirstConnection=false
+          if(!permitHistory(false,true))setNote('未找到可同步的项目')
+        }
         update();
       });
       if (generation !== token) return next.close();
@@ -259,20 +266,26 @@ export function RemotePanel() {
     {open && <div id="remote-controls" className="remote-controls" role="region" aria-label="手机共享">
       <div className="remote-heading"><strong>手机共享</strong><small>{labels[status] ?? status}</small>
         <button aria-label="收起共享面板" onClick={()=>setOpen(false)}>×</button></div>
-      {status==='closed' ? <button onClick={start}>开启配对</button> :
+      {status==='closed' ? <div className="remote-access">
+        <strong>扫码后同步全部项目 · 4 小时</strong>
+        <small>首台配对手机可查看历史、操作全部已有和新开的 Shell，并以你的 Mac 账号执行命令。请只用自己的手机扫码，不要分享二维码。</small>
+        <button className="remote-all" onClick={()=>void start(true)}>开启配对并授权全部项目 4 小时</button>
+        <button onClick={()=>void start()}>仅配对，稍后选择权限</button>
+      </div> :
         <button onClick={()=>{stop();update();}}>关闭连接并撤销全部共享</button>}
       {link && status==='waiting' && <>
+        {pairAll && <strong>扫码即授权全部项目，4 小时内可输入</strong>}
         {qr && <img src={qr} alt="手机配对二维码"/>}
-        <button onClick={()=>void writeText(link!.url).then(()=>setNote('链接已复制'),()=>setNote('复制失败'))}>复制配对链接</button>
+        {!pairAll && <button onClick={()=>void writeText(link!.url).then(()=>setNote('链接已复制'),()=>setNote('复制失败'))}>复制配对链接</button>}
       </>}
       <div className="remote-access">
         {access && <>
           <strong>{access.currentScope?'所选项目':'全部项目'} · {access.mirror?'双端同步已开启':'已允许新建和恢复'} · 剩余 {access.minutes} 分钟</strong>
           <div>已授权 {access.count} 个项目 · 正在共享 {list.filter(p=>p.shared).length} 个终端</div>
-          <small>同一手机重连有效。退出 Mini-Term 后需重新配对授权。</small>
+          <small>同步期间 Mac 输入暂停手机写入，停手 1.2 秒后自动恢复。同一手机重连有效。退出 Mini-Term 后需重新配对授权。</small>
           <button onClick={()=>{endHistory();setScope('');update()}}>撤销项目授权并停止自动共享</button>
         </>}
-        {!access && status!=='connected' && <span>请先在手机打开远程端并保持连接，再开启全部项目同步。</span>}
+        {!access && status!=='connected' && status!=='closed' && !pairAll && <span>请先在手机打开远程端并保持连接，再开启全部项目同步。</span>}
         {status==='connected' && (!access||access.currentScope||!access.mirror) && <>
           <strong>外出使用 · 手机和 Mac 双端同步</strong>
           <small>这台手机可查看已有终端和历史标题、新建 zsh、恢复对话，并以你的 Mac 账号执行命令。请确认手机由你持有。</small>
@@ -301,15 +314,15 @@ export function RemotePanel() {
         if (!s || s.id!==row.id) return null;
         return <div key={s.id} style={{borderTop:'1px solid var(--border-strong)',paddingTop:8}}>
           <div>{row.project} / {row.directory} · {row.tab} · 分屏 {row.split} · {row.pane} #{row.shellIndex}</div>
-          <small>{row.agent} · PID {row.pid} · {s.online?(s.grant?'手机查看中 · 可输入':'手机查看中 · 只读'):s.travel?'外出可输入':s.shared?'只读共享':'未共享'}</small>
+          <small>{row.agent} · PID {row.pid} · {s.waitingForLocal?'本机输入中 · 即将恢复':s.online?(s.grant?'手机查看中 · 可输入':'手机查看中 · 只读'):s.travel?'外出可输入':s.shared?'只读共享':'未共享'}</small>
           <div style={{display:'flex',flexWrap:'wrap',gap:12,marginTop:6}}>
             <button disabled={status==='closed'} onClick={()=>{s.toggle(!s.shared);update();}}>
               {s.shared?'暂停共享':'开启共享'}</button>
-            {s.shared && <button disabled={!s.online && !s.travel} onClick={()=>{
-              if (s.grant || s.travel) s.revoke();
+            {s.shared && <button disabled={!s.online && !s.travel && !s.waitingForLocal} onClick={()=>{
+              if (s.grant || s.travel || s.waitingForLocal) s.revoke();
               else if (!s.allow()) setNote('本机输入中，请稍后再授权');
               update();
-            }}>{s.travel?'撤销外出授权':s.grant?'撤销输入':'授权输入 60 秒'}</button>}
+            }}>{s.travel||s.waitingForLocal?'撤销外出授权':s.grant?'撤销输入':'授权输入 60 秒'}</button>}
             {s.shared && <button onClick={async()=>{
               if(s.files){s.files='';update();return}
               const token=generation
@@ -319,7 +332,7 @@ export function RemotePanel() {
               }catch{setNote('无法读取该项目目录')}
               update()
             }}>{s.files?'停止文件选择':'允许选择项目文件'}</button>}
-            {s.shared && status==='connected' && !s.travel && row.sync && <button onClick={()=>{
+            {s.shared && status==='connected' && !s.travel && !s.waitingForLocal && row.sync && <button onClick={()=>{
               const p=useAppStore.getState().config.projects.find(p=>p.id===row.projectId)
               setNote(p&&restoreInput(p.id,p.path,s)?'已恢复输入，沿用原授权到期时间':'请停止本机输入，稍后再试')
               update()

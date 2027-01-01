@@ -76,3 +76,11 @@ dialog{background:#132233;color:#e5f1fb;border-radius:20px;border:1px solid #355
 .conversation-list .project-actions button{width:auto;flex:1;border:1px solid #375567;border-radius:8px;text-align:center;padding:6px;background:#1b3344;color:#c7dced}
 .conversation-list .project-actions button:first-child{color:#96e8d5;background:#153a3a}
 .phone nav button.locked {opacity:.62}
+.agyr-menu{border:1px solid #538d88;border-radius:10px;background:#102730;padding:8px;overflow-wrap:anywhere}
+.agyr-menu>strong{color:#95e7da}
+.agyr-menu>div:first-of-type{position:relative;max-height:22dvh;overflow:auto;overscroll-behavior:contain;margin:6px 0}
+.agyr-menu>div:first-of-type>div{padding:7px;border-radius:6px}
+.agyr-menu [aria-current]{background:#74e1c6;color:#092323;font-weight:600}
+.agyr-menu>div:last-child{display:flex;gap:4px}
+.agyr-menu button{padding:5px;font-size:13px}
+.phone .agyr-menu:not([hidden])~article,.phone .agyr-menu:not([hidden])~.latest-output{max-height:13dvh}
