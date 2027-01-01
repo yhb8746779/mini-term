@@ -103,7 +103,7 @@ export function shellTabs(trigger:HTMLButtonElement,pick:(id:string)=>void,
   document.addEventListener('touchcancel',()=>{start=undefined})
   document.addEventListener('touchend',e=>{
     const from=start;start=undefined
-    if(!from||from.id!==chosen||e.touches.length)return
+    if(!from||from.id!==chosen||e.touches.length||window.getSelection()?.isCollapsed===false)return
     const t=e.changedTouches[0]
     const step=swipeStep(t.clientX-from.x,t.clientY-from.y)
     if(!step)return

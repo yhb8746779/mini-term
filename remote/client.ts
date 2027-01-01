@@ -1,3 +1,4 @@
+import {copyPanel,outputText,selectedText} from './outputCopy'
 import {flattenDraft} from './draft'
 import {agyrMenu} from './agyrMenu'
 import {shellTabs,groupId,activity,type Live} from './shellTabs'
@@ -101,6 +102,8 @@ class View {
   follow=true
   resize?:ResizeObserver
   latest?:HTMLPreElement
+  copier?:ReturnType<typeof copyPanel>
+  selectionChanged=()=>{if(this.latest&&!this.latest.hidden&&!selectedText(this.latest))this.refreshText()}
   request=0
   menu?:HTMLElement
   menuList?:HTMLElement
@@ -146,18 +149,12 @@ class View {
   }
   refreshText(){
     if(!this.latest||this.latest.hidden)return
-    const b=this.term.buffer.active
-    const lines:string[]=[]
-    for(let i=Math.max(0,b.length-350);i<b.length;i++){
-      const line=b.getLine(i)
-      if(!line)continue
-      const text=line.translateToString(true)
-      if(line.isWrapped&&lines.length)lines[lines.length-1]+=text
-      else lines.push(text)
-    }
     const el=this.latest
+    if(selectedText(el))return
+    const value=outputText(this.term.buffer.active)||'等待终端输出…'
+    if(value===el.textContent)return
     const end=el.scrollHeight-el.clientHeight-el.scrollTop<12
-    el.textContent=lines.join('\n').trimEnd()||'等待终端输出…'
+    el.textContent=value
     if(this.previousMenu)el.scrollTop=0
     else if(end)el.scrollTop=el.scrollHeight
   }
@@ -240,6 +237,8 @@ class View {
       this.screen.after(output)
       output.className='latest-output'
       output.hidden=true
+      document.addEventListener('selectionchange',this.selectionChanged)
+      const copier=this.copier=copyPanel()
       const toggle=button(this.controls,'换行阅读',()=>{
         output.hidden=!output.hidden
         this.screen.hidden=!output.hidden
@@ -247,6 +246,11 @@ class View {
         this.refreshText()
         this.bottom()
       })
+      const copy=button(this.controls,'复制',()=>{
+        const selection=output.hidden?this.term.getSelection():selectedText(output)
+        copier.open(selection||outputText(this.term.buffer.active,Infinity),!!selection)
+      })
+      copy.onmousedown=e=>e.preventDefault()
     }
     button(this.controls,'↓ 最新',()=>this.bottom())
     button(this.keys,'发送 ↵',()=>this.send(this.draft.value,true,true))
@@ -394,6 +398,8 @@ class View {
     this.lock()
     this.resize?.disconnect()
     this.picker?.dispose()
+    document.removeEventListener('selectionchange',this.selectionChanged)
+    this.copier?.dispose()
     this.term.dispose()
     this.root.remove()
     views.delete(this.id)
@@ -427,7 +433,7 @@ async function poll(){
       linked=new Set(list.filter(p=>p.sync).map(p=>p.id))
       const current=list.find(p=>p.sync&&p.current)
       const view=views.get(selected)
-      if(current&&selected!==current.id&&!focusing&&!view?.busy&&!view?.draft.value&&
+      if(current&&selected!==current.id&&!focusing&&!view?.busy&&!view?.draft.value&&!(view?.latest&&selectedText(view.latest))&&
         !document.querySelector('dialog[open]')){
         selected=current.id
         rememberPane()

@@ -1,0 +1,43 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import xterm from '@xterm/xterm'
+import {outputText,copyPanel} from './outputCopy.ts'
+
+test('terminal copy excludes ANSI formatting, joins wrapped lines and preserves code indentation',async()=>{
+ const term=new xterm.Terminal({cols:12,rows:5})
+ await new Promise(ok=>term.write('\x1b[32m这是回复\x1b[0m\r\n  const answer = 42\r\n\r\n结束',ok))
+ assert.equal(outputText(term.buffer.active,Infinity),'这是回复\n  const answer = 42\n\n结束')
+ term.dispose()
+})
+test('copy a frozen range or all; leave selection for native copy when clipboard is denied',async t=>{
+ class Element{
+  children=[]
+  setAttribute(){}
+  append(...a){this.children.push(...a)}
+  showModal(){this.open=true}
+  close(){this.open=false;this.onclose()}
+  focus(){}
+  setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b}
+  remove(){}
+ }
+ const writes=[]
+ globalThis.document={createElement:()=>new Element(),body:new Element(),execCommand:()=>false}
+ const original=Object.getOwnPropertyDescriptor(navigator,'clipboard')
+ Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async v=>writes.push(v)}})
+ t.after(()=>{delete globalThis.document;if(original)Object.defineProperty(navigator,'clipboard',original);else delete navigator.clipboard})
+ const panel=copyPanel()
+ panel.open('第一行\n第二行')
+ const [dialog]=document.body.children
+ const [,note,area,actions]=dialog.children
+ area.setSelectionRange(4,7)
+ const [part,all]=actions.children
+ await part.onclick();await all.onclick()
+ assert.deepEqual(writes,['第二行','第一行\n第二行'])
+ navigator.clipboard.writeText=async()=>{throw Error('denied')}
+ all.onclick()
+ await new Promise(ok=>setImmediate(ok))
+ assert.match(note.textContent,/长按/)
+ assert.equal(area.selectionEnd,7)
+ panel.dispose()
+ assert.equal(area.value,'')
+})
