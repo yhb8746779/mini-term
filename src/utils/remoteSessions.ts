@@ -20,7 +20,7 @@ export function remoteSessions<T extends LiveBinding>(
       else node.children.forEach(visit);
     }
     visit(tab.splitLayout);
-    return leaves.flatMap((leaf, split) => leaf.panes.flatMap(pane => {
+    return leaves.flatMap((leaf, split) => leaf.panes.flatMap((pane, position) => {
       const item = byPane.get(pane.id);
       if (!item || item.ptyId !== pane.ptyId) return [];
       return [{
@@ -28,8 +28,15 @@ export function remoteSessions<T extends LiveBinding>(
         directory: project.path.split(/[\\/]/).filter(Boolean).pop() ?? '',
         tabId: tab.id, tab: tab.customTitle || String(index + 1),
         split: split + 1, pane: pane.customTitle || pane.shellName,
+        shellIndex: position + 1, shellTitle: pane.customTitle || '', activity: pane.status,
         agent: pane.aiProvider || 'shell',
       }];
     }));
   });
+}
+
+export function renameSharedPane(node:SplitNode, paneId:string, ptyId:number, title:string):SplitNode {
+  if(node.type==='leaf')return {...node, panes:node.panes.map(p=>
+    p.id===paneId&&p.ptyId===ptyId ? {...p,customTitle:title.trim()||undefined}:p)}
+  return {...node,children:node.children.map(c=>renameSharedPane(c,paneId,ptyId,title))}
 }

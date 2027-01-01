@@ -45,3 +45,24 @@ dialog{background:#132233;color:#e5f1fb;border-radius:20px;border:1px solid #355
 .phone article{overflow-anchor:none;touch-action:pan-x pinch-zoom}
 .phone section>nav:first-of-type button{font-size:13px;padding-inline:9px}
 .phone section>small{line-height:1.4}
+
+.phone .choose-chat{margin-bottom:6px;touch-action:pan-y pinch-zoom}
+.shell-bar:not([hidden]){display:flex;gap:8px;align-items:center;margin-bottom:9px;min-width:0}
+.shell-strip{display:flex;flex:1;gap:6px;overflow-x:auto;min-width:0;scrollbar-width:none;overscroll-behavior-x:contain}
+.shell-strip::-webkit-scrollbar{display:none}
+.shell-strip button,.shell-edit{display:flex;flex:0 0 auto;align-items:center;gap:6px;white-space:nowrap;font-weight:500;font-size:14px;background:#13202e;color:#c9dae6;border-color:#293c50;border-radius:11px;padding:8px 12px}
+.shell-strip button span{max-width:38vw;overflow:hidden;text-overflow:ellipsis}
+.shell-strip button[aria-pressed=true]{color:#a1f7e4;background:#153734;border-color:#55b8a5}
+.shell-strip i{height:7px;width:7px;border-radius:50%;background:#758799}
+.shell-strip [data-state=running] i{background:#58e695;box-shadow:0 0 6px #58e69566}
+.shell-strip [data-state=done] i{background:#75bcff}
+.shell-strip [data-state=waiting] i{background:#ffbf63}
+.shell-strip [data-state=error] i{background:#ff7777}
+.phone .shell-edit{padding-inline:10px;color:#9ed6d8}
+.phone section>b,.phone .latest-output{touch-action:pan-y pinch-zoom}
+.phone section>b{padding-block:6px;user-select:none}
+.shell-rename[open]{display:grid;gap:14px;max-width:390px}
+.shell-rename input{min-width:0;width:100%;color:inherit;background:#0a1119;border:1px solid #385062}
+.shell-rename div{display:flex;gap:8px}
+.shell-rename button:last-child{background:#80e4ca;color:#102627}
+@media(max-width:500px){.phone header strong{font-size:0}.phone header strong:after{content:'MiniTerm';font-size:14px}.phone header span{font-size:10px}.phone header button{padding-inline:6px}.phone header a{padding:6px 0}.phone header{margin:0 0 6px}.phone article,.phone .latest-output{max-height:43dvh}}

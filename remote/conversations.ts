@@ -1,9 +1,6 @@
-type Live={current?:boolean;sync?:boolean;id:string;project:string;directory:string;tab:string;agent:string;split:number;pid:number;writable:boolean;pane?:string}
-export function shellLabel(p:{pid:number;agent:string;pane?:string}){
-  const provider=p.agent?.toLowerCase()
-  const name=provider==='antigravity'?'AGYR':provider==='codex'?'Codex':provider==='grok'?'Grok':
-    provider&&provider!=='shell'?p.agent:p.pane||'Shell'
-  return name+' · PID '+p.pid
+import {agentName,groupByProject,groupId,tabLabels,type Live} from './shellTabs'
+export function shellLabel(p:Pick<Live,'agent'|'pane'|'pid'>){
+  return agentName(p)+' · PID '+p.pid
 }
 type Project={id:string;name:string;folder:string}
 type History={id:string;title:string;folder:string;agent:string;time:number;short:string}
@@ -14,7 +11,7 @@ function match(query:string,...fields:string[]){
   const text=fields.join(' ').toLocaleLowerCase()
   return query.trim().toLocaleLowerCase().split(/\s+/).every(word=>text.includes(word))
 }
-export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:string)=>Promise<T>,pick:(id:string,resumed?:boolean)=>void){
+export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:string)=>Promise<T>,pick:(id:string,resumed?:boolean)=>void,recent:Map<string,string>,aliases:Map<string,string>){
   const modal=add(document.body,'dialog');modal.className='conversations'
   const head=add(modal,'div')
   const back=add(head,'button','‹ 项目')
@@ -71,11 +68,14 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
       }
     }else{
       if(live.length&&!live.some(p=>p.sync))note.textContent='仅列出已共享的终端。要跟随 Mac 切换，请在「手机共享」勾选双端同步并确认项目范围。'
-      for(const p of [...live].sort((a,b)=>Number(b.id===chosen)-Number(a.id===chosen))){
-        if(!match(search.value,p.project,p.directory,p.agent,p.tab,p.pane||'',shellLabel(p)))continue
-        const b=row((p.current?'Mac 当前 · ':'')+shellLabel(p)+' · '+p.project,
-          [p.tab,p.pane,p.directory,'分屏 '+p.split,p.writable?'可输入':'只读'].filter(Boolean).join(' · '),p.id===chosen)
-        b.onclick=()=>select(p.id)
+      for(const [key,items] of groupByProject(live)){
+        const p=items[0]
+        const labels=tabLabels(items,aliases)
+        const matches=items.filter((item,i)=>match(search.value,item.project,item.directory,item.agent,item.tab,item.pane||'',labels[i],shellLabel(item)))
+        if(!matches.length)continue
+        const target=matches.find(m=>m.id===recent.get(key))??matches.find(m=>m.current)??matches[0]
+        const b=row(p.project,items.length+' 个终端 · '+labels.join(' / ')+' · '+p.directory,items.some(m=>m.id===chosen))
+        b.onclick=()=>select(target.id)
       }
     }
     if(!list.children.length)note.textContent=search.value?'没有匹配结果':mode==='live'?'暂无共享终端，可点「恢复历史」。':'暂无可用记录'
@@ -122,8 +122,8 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
     const changed=JSON.stringify(live)!==JSON.stringify(items)
     live=items;chosen=id
     const p=items.find(p=>p.id===id)
-    trigger.textContent=p?shellLabel(p)+' · '+p.project+'　⌄':'选择项目或恢复历史对话　⌄'
-    active.textContent='正在共享 ('+items.length+')'
+    trigger.textContent=p?p.project+' · '+items.filter(x=>groupId(x)===groupId(p)).length+' 个终端　⌄':'选择项目或恢复历史对话　⌄'
+    active.textContent='共享项目 ('+groupByProject(items).size+')'
     if(initial){
       const folder=initial;initial='';modal.showModal();void showProjects(folder)
     }else if(changed&&modal.open&&mode==='live')draw()

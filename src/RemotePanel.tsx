@@ -6,10 +6,10 @@ import { listen } from '@tauri-apps/api/event';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import QRCode from 'qrcode';
-import { useAppStore } from './store';
+import { useAppStore, saveLayoutToConfig } from './store';
 import { collectTerminalPanes } from './utils/terminalCleanup';
 import { attachRemoteTap, getCachedTerminal } from './utils/terminalCache';
-import { remoteSessions } from './utils/remoteSessions';
+import { remoteSessions, renameSharedPane } from './utils/remoteSessions';
 import { DesktopShare } from './utils/desktopShare';
 
 type Link = {url:string; close():void};
@@ -114,7 +114,7 @@ function stop() {
 window.addEventListener('pagehide',stop);
 
 async function handle(q:any, token:number) {
-  if (!['list','read','input','files','projects','history','resume','focus'].includes(q?.op)) return {error:'denied'};
+  if (!['list','read','input','files','projects','history','resume','focus','rename'].includes(q?.op)) return {error:'denied'};
   if (token !== generation || status !== 'connected') return {error:'offline'};
   try {
     if(['projects','history','resume'].includes(q.op)){
@@ -131,6 +131,23 @@ async function handle(q:any, token:number) {
     if (!row) return {error:'expired'};
     const target=sessions.get(row.ptyId)
     if(!target||target.id!==q.id||!target.shared)return {error:'expired'}
+    if(q.op==='rename'){
+      if(!row.sync||!target.grant||target.grant!==q.grant)return {error:'readonly'}
+      const state=useAppStore.getState()
+      const ps=state.projectStates.get(row.projectId)
+      const tab=ps?.tabs.find(t=>t.id===row.tabId)
+      if(!ps||!tab)return {error:'expired'}
+      const layout=renameSharedPane(tab.splitLayout,row.paneId,row.ptyId,q.title)
+      if(ps.layoutHydrated||!state.config.projects.find(p=>p.id===row.projectId)?.savedLayout?.tabs.length){
+        state.updateTabLayout(row.projectId,row.tabId,layout)
+        saveLayoutToConfig(row.projectId)
+      }else{
+        const states=new Map(state.projectStates)
+        states.set(row.projectId,{...ps,tabs:ps.tabs.map(t=>t===tab?{...t,splitLayout:layout}:t)})
+        useAppStore.setState({projectStates:states})
+      }
+      return {ok:true}
+    }
     if(q.op==='focus'){
       if(!row.sync)return {error:'disabled'}
       const state=useAppStore.getState()
@@ -271,7 +288,7 @@ export function RemotePanel() {
         const s = sessions.get(row.ptyId);
         if (!s || s.id!==row.id) return null;
         return <div key={s.id} style={{borderTop:'1px solid var(--border-strong)',paddingTop:8}}>
-          <div>{row.project} / {row.directory} · {row.tab} · 分屏 {row.split} · {row.pane}</div>
+          <div>{row.project} / {row.directory} · {row.tab} · 分屏 {row.split} · {row.pane} #{row.shellIndex}</div>
           <small>{row.agent} · PID {row.pid} · {s.online?'手机查看中':s.travel?'外出可输入':s.shared?'只读共享':'未共享'}</small>
           <div style={{display:'flex',flexWrap:'wrap',gap:12,marginTop:6}}>
             <button disabled={status==='closed'} onClick={()=>{s.toggle(!s.shared);update();}}>

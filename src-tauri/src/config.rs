@@ -84,6 +84,8 @@ pub struct AppConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedPane {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_title: Option<String>,
     pub shell_name: String,
 }
 
@@ -676,13 +678,13 @@ mod tests {
                         SavedSplitNode::Leaf {
                             pane: None,
                             panes: vec![SavedPane {
-                                shell_name: "cmd".into(),
+                                shell_name: "cmd".into(), custom_title: Some("orders".into()),
                             }],
                         },
                         SavedSplitNode::Leaf {
                             pane: None,
                             panes: vec![SavedPane {
-                                shell_name: "powershell".into(),
+                                shell_name: "powershell".into(), custom_title: None,
                             }],
                         },
                     ],

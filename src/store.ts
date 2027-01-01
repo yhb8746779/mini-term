@@ -100,7 +100,7 @@ export function findPaneByPty(node: SplitNode, ptyId: number): PaneState | null 
 // 序列化 SplitNode 树（剥离运行时数据）
 function serializeSplitNode(node: SplitNode): SavedSplitNode {
   if (node.type === 'leaf') {
-    return { type: 'leaf', panes: node.panes.map((p) => ({ shellName: p.shellName })) };
+    return { type: 'leaf', panes: node.panes.map((p) => ({ shellName: p.shellName, customTitle: p.customTitle })) };
   }
   return {
     type: 'split',
@@ -142,7 +142,7 @@ async function restoreSplitNode(
           args: shell.args ?? [],
           cwd: projectPath,
         });
-        panes.push({ id: genId(), shellName: shell.name, status: 'idle' as PaneStatus, ptyId });
+        panes.push({ id: genId(), customTitle: savedPane.customTitle, shellName: shell.name, status: 'idle' as PaneStatus, ptyId });
       } catch (err) {
         // 启动时批量恢复，单个失败不阻塞其他 pane；仅记日志，便于 devtools 排查。
         console.error('[restoreSplitNode] create_pty failed', { shell: shell.command, cwd: projectPath, err });

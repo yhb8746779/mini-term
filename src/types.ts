@@ -104,6 +104,7 @@ export type CodexPermissionMode = 'inherit' | 'approve-for-me' | 'full-access';
 // === 布局持久化 ===
 
 export interface SavedPane {
+  customTitle?: string;
   shellName: string;
 }
 
