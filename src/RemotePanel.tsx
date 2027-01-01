@@ -1,3 +1,5 @@
+import type {SplitNode} from './types';
+import {syncLive,mirroring,endHistory,permitHistory,historyAvailable,historyRequest} from './utils/remoteHistory';
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -31,6 +33,14 @@ void listen<{ptyId:number}>('pty-exit', ({payload}) => {
   drop(payload.ptyId);
 });
 
+let lastPane=''
+function activePanes(node:SplitNode):string[]{
+  return node.type==='leaf'?[node.activePaneId]:node.children.flatMap(activePanes)
+}
+function selectPane(node:SplitNode,id:string):SplitNode{
+  if(node.type==='leaf')return node.panes.some(p=>p.id===id)?{...node,activePaneId:id}:node
+  return {...node,children:node.children.map(c=>selectPane(c,id))}
+}
 function rows(live:Map<number,number>) {
   const {config,projectStates} = useAppStore.getState();
   const seen = new Set<number>();
@@ -61,10 +71,19 @@ function rows(live:Map<number,number>) {
         },send);
         sessions.set(id,session);
       }
+      syncLive(project.id,project.path,session)
       return [{id:session.id,pid,paneId:pane.id,ptyId:id,shared:session.shared,
         files:!!session.files,online:session.online,writable:!!session.grant}];
     });
-    return remoteSessions(project,state,bindings);
+    const panes=remoteSessions(project,state,bindings)
+    const sync=mirroring(project.id,project.path)
+    const tab=state.tabs.find(t=>t.id===state.activeTabId)
+    const ids=tab&&sync&&project.id===useAppStore.getState().activeProjectId?activePanes(tab.splitLayout):[]
+    const visible=panes.filter(p=>ids.includes(p.paneId))
+    const focus=visible.find(p=>getCachedTerminal(p.ptyId)?.term.element?.contains(document.activeElement))
+      ??visible.find(p=>p.paneId===lastPane)??visible[0]
+    if(focus)lastPane=focus.paneId
+    return panes.map(p=>({...p,sync,current:p===focus}));
   });
   for (const id of sessions.keys()) if (!seen.has(id)) drop(id);
   return result;
@@ -79,6 +98,7 @@ let status = 'closed';
 let link: Link | undefined;
 function change(state:string) {
   status = state;
+  if(state==='closed')endHistory();
   if (state !== 'connected') for (const session of sessions.values()) {
     if (state === 'closed') session.toggle(false);
     else session.disconnect();
@@ -94,9 +114,16 @@ function stop() {
 window.addEventListener('pagehide',stop);
 
 async function handle(q:any, token:number) {
-  if (!['list','read','input','files'].includes(q?.op)) return {error:'denied'};
+  if (!['list','read','input','files','projects','history','resume','focus'].includes(q?.op)) return {error:'denied'};
   if (token !== generation || status !== 'connected') return {error:'offline'};
   try {
+    if(['projects','history','resume'].includes(q.op)){
+      return await historyRequest(q.op,q.id,()=>token===generation&&status==='connected',async (pty,pane)=>{
+        await refresh()
+        const s=sessions.get(pty)
+        return s?.paneId===pane?s:undefined
+      })
+    }
     const list = await refresh();
     if (token !== generation || status !== 'connected') return {error:'offline'};
     if (q.op === 'list') return list.filter(p=>p.shared);
@@ -104,6 +131,20 @@ async function handle(q:any, token:number) {
     if (!row) return {error:'expired'};
     const target=sessions.get(row.ptyId)
     if(!target||target.id!==q.id||!target.shared)return {error:'expired'}
+    if(q.op==='focus'){
+      if(!row.sync)return {error:'disabled'}
+      const state=useAppStore.getState()
+      const tab=state.projectStates.get(row.projectId)?.tabs.find(t=>t.id===row.tabId)
+      if(!tab)return {error:'expired'}
+      lastPane=row.paneId
+      if(!activePanes(tab.splitLayout).includes(row.paneId))
+        state.updateTabLayout(row.projectId,row.tabId,selectPane(tab.splitLayout,row.paneId))
+      state.setActiveTab(row.projectId,row.tabId)
+      if(state.activeProjectId!==row.projectId)state.setActiveProject(row.projectId)
+      const term=getCachedTerminal(row.ptyId)?.term
+      if(term?.element?.offsetWidth)term.focus()
+      return {ok:true}
+    }
     if(q.op==='files'){
       const identity=target.files
       if(!identity)return {error:'denied'}
@@ -126,6 +167,8 @@ export function RemotePanel() {
   const [list,setList] = useState<ReturnType<typeof rows>>([]);
   const [travelConfirm,confirmTravel]=useState('')
   const [qr,setQr] = useState('');
+  const [sync,setSync]=useState(false)
+  const [scope,setScope]=useState('')
   const [note,setNote] = useState('');
   const [,render] = useState(0);
   const update = () => render(n=>n+1);
@@ -173,7 +216,7 @@ export function RemotePanel() {
 
   const anchor = useRef<HTMLDivElement>(null);
   useEffect(()=>{
-    if (!open) {confirmTravel(''); return;}
+    if (!open) {confirmTravel('');setScope('');setSync(false); return;}
     const outside=(e:PointerEvent)=>{if(!anchor.current?.contains(e.target as Node))setOpen(false)};
     const escape=(e:KeyboardEvent)=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(false)}
@@ -204,6 +247,23 @@ export function RemotePanel() {
         {qr && <img src={qr} alt="手机配对二维码"/>}
         <button onClick={()=>void writeText(link!.url).then(()=>setNote('链接已复制'),()=>setNote('复制失败'))}>复制配对链接</button>
       </>}
+      {historyAvailable()?<button onClick={()=>{endHistory();update()}}>撤销外出恢复并停止自动共享</button>:
+        status==='connected' && <div>
+          <strong>外出恢复 · 4 小时</strong>
+          <label style={{display:'block',marginTop:8}}><input type="checkbox" checked={sync} onChange={e=>{setSync(e.target.checked);setScope('')}}/> 双端同步 · 自动共享已有和新开的终端</label>
+          <div style={{display:'flex',gap:8,marginTop:6}}>
+            <button onClick={()=>setScope('current')}>当前项目</button>
+            <button onClick={()=>setScope('all')}>全部项目</button>
+          </div>
+          {scope && <div>
+            <p>允许本次配对的手机查看{scope==='all'?'全部已登记项目':'当前项目'}的历史标题、恢复对话并操作新终端。手机可用你的 Mac 账号执行命令。{sync?'此范围内的终端均可查看并输入，两端会跟随切换。':'不会共享其他终端。'}</p>
+            <button onClick={()=>{
+              if(status==='connected'&&!permitHistory(scope==='current',sync))setNote('请先在 Mac 选择项目')
+              setScope('');update()
+            }}>确认授权 4 小时</button>
+            <button onClick={()=>setScope('')}>取消</button>
+          </div>}
+        </div>}
       {note && <small>{note}</small>}
       <small>开启共享将公开当前屏幕和最近 300 行。授权后手机可直接操作终端，请先确认输入行已清空。</small>
       {!list.length && <p>暂无已打开的终端</p>}
@@ -212,7 +272,7 @@ export function RemotePanel() {
         if (!s || s.id!==row.id) return null;
         return <div key={s.id} style={{borderTop:'1px solid var(--border-strong)',paddingTop:8}}>
           <div>{row.project} / {row.directory} · {row.tab} · 分屏 {row.split} · {row.pane}</div>
-          <small>{row.agent} · PID {row.pid} · {s.online?'手机查看中':s.shared?'只读共享':'未共享'}</small>
+          <small>{row.agent} · PID {row.pid} · {s.online?'手机查看中':s.travel?'外出可输入':s.shared?'只读共享':'未共享'}</small>
           <div style={{display:'flex',flexWrap:'wrap',gap:12,marginTop:6}}>
             <button disabled={status==='closed'} onClick={()=>{s.toggle(!s.shared);update();}}>
               {s.shared?'暂停共享':'开启共享'}</button>

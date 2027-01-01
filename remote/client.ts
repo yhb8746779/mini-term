@@ -1,3 +1,4 @@
+import {conversations} from './conversations'
 import {createPicker} from './filePicker'
 import {pairing} from './pairing'
 import { phoneLink, newPairing } from './channel'
@@ -7,7 +8,7 @@ import './client.css'
 
 type Pane = {
   id:string; pid:number; project:string; directory:string; tab:string; split:number
-  files?:boolean; agent:string; shared:boolean; online:boolean; writable:boolean
+  current?:boolean; sync?:boolean; files?:boolean; agent:string; shared:boolean; online:boolean; writable:boolean
 }
 type Frame = {
   reset:boolean; data:string; seq:number; rows:number; cols:number; ack:number; grant:string|null
@@ -37,6 +38,21 @@ element('strong',header,'MiniTerm Remote')
 const status=element('span',header,'配对中')
 const selector=element('select',document.body)
 selector.setAttribute('aria-label','查看分屏')
+const trigger=element('button',document.body,'选择项目或对话')
+trigger.className='choose-chat'
+trigger.hidden=true
+let focusing=false
+let linked=new Set<string>()
+const picker=remote?conversations(trigger,rpc,(id,resumed)=>{
+  if(linked.has(id)||resumed){
+    focusing=true
+    void rpc('focus',id).catch(()=>{}).finally(()=>{focusing=false})
+  }
+  if(selected===id)return
+  selected=id
+  rememberPane()
+  for(const view of views.values())view.dispose()
+}):undefined
 const grid=element('main',document.body)
 const empty=element('p',document.body,'等待 Mac 开启共享')
 const views=new Map<string,View>()
@@ -198,15 +214,26 @@ async function poll(){
     if (!navigator.onLine || (remote&&(document.hidden||!wire?.connected()))) throw Error()
     const list=await rpc<Pane[]>('list')
     if(stopped)return
+    if(remote){
+      linked=new Set(list.filter(p=>p.sync).map(p=>p.id))
+      const current=list.find(p=>p.sync&&p.current)
+      const view=views.get(selected)
+      if(current&&selected!==current.id&&!focusing&&!view?.busy&&!view?.draft.value&&
+        (!view||document.activeElement!==view.draft)&&!document.querySelector('dialog[open]')){
+        selected=current.id
+        rememberPane()
+      }
+    }
     if(list.length&&!list.some(p=>p.id===selected)){selected=list[0].id;rememberPane()}
-    if(!mac){
+    if(remote){trigger.hidden=false;picker?.(list,selected)}
+    if(!mac&&!remote){
       const options=list.map(p=>new Option(
         [p.project,p.directory,p.tab,'分屏 '+p.split,p.agent,p.writable?'可输入':'只读'].join(' · '),p.id))
       if(selector.innerHTML!==options.map(o=>o.outerHTML).join('')) selector.replaceChildren(...options)
       selector.value=selected
     }
     empty.hidden=!!list.length
-    selector.hidden=mac || !list.length
+    selector.hidden=remote || mac || !list.length
     const active=list.filter(p=>mac || p.id===selected)
     for(const view of views.values()) if(!active.some(p=>p.id===view.id)) view.dispose()
     await Promise.all(active.map(p=>{
@@ -281,7 +308,8 @@ async function join(){
   function stop(){
     stopped=true;clearTimeout(expiry);bus?.close();wire?.close()
     for(const view of views.values())view.dispose()
-    selector.hidden=true
+    selector.hidden=true;trigger.hidden=true
+    document.querySelector<HTMLDialogElement>('.conversations')?.close()
   }
   async function clearPair(){
     bus?.postMessage('logout')

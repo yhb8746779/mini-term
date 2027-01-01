@@ -150,3 +150,19 @@ mod tests {
         fs::remove_dir_all(&p).unwrap();
     }
 }
+
+#[tauri::command]
+pub async fn remote_history(app: tauri::AppHandle, project_id: String) -> Result<serde_json::Value,String> {
+    if !crate::remote_enabled(&app) || !cfg!(target_os="macos") || crate::remote_lab(&app) {
+        return Err("disabled".into());
+    }
+    let project = crate::config::read_config(&app).projects.into_iter()
+        .find(|p| p.id==project_id).ok_or("project")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = std::process::Command::new("/usr/bin/python3")
+            .args(["-I","-c",include_str!("remote_history.py"), &project.path])
+            .current_dir("/").output().map_err(|_|"unavailable")?;
+        if !out.status.success() {return Err("unavailable".to_owned());}
+        serde_json::from_slice(&out.stdout).map_err(|_|"invalid".to_owned())
+    }).await.map_err(|_|"unavailable".to_owned())?
+}

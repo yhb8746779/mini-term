@@ -554,6 +554,11 @@ export function getOrCreateTerminal(ptyId: number): CachedTerminal {
   // 用户输入 → PTY
   const onDataDisp = term.onData((data) => {
     term.scrollToBottom();
+    // xterm replies to TUI cursor, device and colour queries without a local keystroke.
+    if (/^\x1b(?:\[\??\d+;\d+R|\[[?>][\d;]+c|\[0n|\](?:10|11|12);rgb:[\da-fA-F/]+(?:\x07|\x1b\\))$/.test(data)) {
+      void queueWrite(ptyId, data);
+      return;
+    }
     void enqueuePtyWrite(ptyId, data);
   });
 

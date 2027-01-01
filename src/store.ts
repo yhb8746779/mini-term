@@ -193,7 +193,10 @@ export async function restoreLayout(
   const activeTabId = tabs[savedLayout.activeTabIndex]?.id ?? tabs[0]?.id ?? '';
   useAppStore.setState((state) => {
     const newStates = new Map(state.projectStates);
-    newStates.set(projectId, { id: projectId, tabs, activeTabId, layoutHydrated: true });
+    // A phone may already have opened a tab before the first local project selection.
+    const live = state.projectStates.get(projectId);
+    newStates.set(projectId, { id: projectId, tabs: [...tabs, ...(live?.tabs || [])],
+      activeTabId: live?.activeTabId || activeTabId, layoutHydrated: true });
     return { projectStates: newStates };
   });
 }

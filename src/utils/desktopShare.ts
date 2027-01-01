@@ -20,10 +20,10 @@ export class DesktopShare {
   private travelUntil = 0;
   files = '';
   get travel() { return this.shared && this.travelUntil > Date.now(); }
-  allowTravel() {
+  allowTravel(deadline=Infinity) {
     if (!this.shared || this.pending || Date.now() < this.localUntil) return false;
     this.revoke();
-    this.travelUntil = Date.now() + 4*3600_000;
+    this.travelUntil = Math.min(deadline, Date.now() + 4*3600_000);
     return true;
   }
   private lastRead = 0;

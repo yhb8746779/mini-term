@@ -1,0 +1,90 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {build} from 'esbuild'
+import {spawnSync} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+
+test('history metadata excludes unrelated projects and symlink escapes',()=>{
+ const script=`
+from pathlib import Path
+import sqlite3, tempfile
+import sys
+sys.path.insert(0,'src-tauri/src')
+from remote_history import catalog
+with tempfile.TemporaryDirectory() as tmp:
+    home=Path(tmp)
+    root=home/'demo'
+    root.mkdir()
+    (root/'dev').mkdir()
+    (root/'out').symlink_to(home)
+    (home/'.codex').mkdir()
+    db=sqlite3.connect(home/'.codex/state_5.sqlite')
+    db.execute('create table threads(id,cwd,title,updated_at,archived,source)')
+    for cwd in [root/'dev',root/'out',home]:
+        db.execute("insert into threads values(?,?,?,99,0,'cli')",('12341234-1234-1234-1234-123412341234',str(cwd),'password xxx'))
+    db.commit()
+    rows=catalog(root,home)
+    assert len(rows)==1 and rows[0]['folder']=='dev' and 'xxx' not in rows[0]['title']
+`
+ const r=spawnSync('python3',['-IB','-c',script])
+ assert.equal(r.status,0,r.stderr.toString())
+})
+
+test('paired lease, exact choice, single creation, desktop handover and revocation',async t=>{
+ const result=await build({entryPoints:['src/utils/remoteHistory.ts'],bundle:true,format:'esm',write:false,plugins:[{
+  name:'test-bindings',setup(b){
+    b.onResolve({filter:/^(\.\.\/store|@tauri-apps\/api\/core)$/},a=>({path:a.path,namespace:'mock'}))
+    b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const {invoke,useAppStore,genId}=globalThis.fixture'}))
+  }
+ }]})
+ const state={config:{projects:[{id:'p',path:'/demo',name:'demo'},{id:'q',path:'/other'}]},activeProjectId:'p',projectStates:new Map([['p',{tabs:[],activeTabId:''}]])}
+ const record={sid:randomUUID(),title:'demo',agent:'Codex',cwd:'/demo'}
+ let creates=0
+ globalThis.window=globalThis
+ globalThis.fixture={genId:randomUUID,useAppStore:{getState:()=>state,setState:s=>Object.assign(state,s)},invoke:async(op,args)=>{
+   if(op==='remote_history'){assert.equal(args.projectId,'p');return [record]}
+   assert.equal(op,'create_pty');assert.equal(args.args.at(-1),record.sid);assert.equal(args.cwd,record.cwd)
+   creates++;return 42
+ }}
+ const api=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
+ const {DesktopShare}=await import('../src/utils/desktopShare.ts')
+ t.after(()=>{api.endHistory();delete globalThis.fixture;delete globalThis.window})
+ let pane
+ const request=(op,id)=>api.historyRequest(op,id,()=>true,async (pty,paneId)=>{
+   assert.equal(pty,42)
+   return pane??=new DesktopShare(42,321,paneId,{cols:80,rows:24,snapshot:()=>''},async()=>{})
+ })
+ assert.equal((await request('projects')).error,'disabled')
+ api.permitHistory(true)
+ assert.equal((await request('projects')).length,1)
+ assert.equal((await request('history','q')).error,'missing')
+ const [row]=await request('history','p')
+ assert.equal((await request('resume',record.sid)).error,'missing')
+ const launch=await request('resume',row.id)
+ assert.equal(launch.id,pane.id)
+ assert.ok(pane.shared&&pane.travel)
+ assert.equal((await request('resume',row.id)).id,launch.id)
+ assert.equal(creates,1)
+ pane.local()
+ assert.ok(!pane.travel)
+ api.endHistory()
+ assert.equal(pane.shared,false)
+ assert.equal((await request('resume',row.id)).error,'disabled')
+ api.permitHistory(true,true)
+ const extra=new DesktopShare(100,322,'extra',{cols:80,rows:24,snapshot:()=>''},async()=>{})
+ api.syncLive('q','/other',extra)
+ assert.ok(!extra.shared)
+ api.syncLive('p','/demo',extra)
+ assert.ok(extra.shared&&extra.travel)
+ extra.local()
+ api.syncLive('p','/demo',extra)
+ assert.ok(!extra.travel)
+ extra.toggle(false)
+ api.syncLive('p','/demo',extra)
+ assert.ok(!extra.shared)
+ const fresh=new DesktopShare(101,323,'new',{cols:80,rows:24,snapshot:()=>''},async()=>{})
+ api.syncLive('p','/demo',fresh)
+ assert.ok(fresh.shared&&fresh.travel)
+ api.endHistory()
+ assert.ok(!fresh.shared)
+})

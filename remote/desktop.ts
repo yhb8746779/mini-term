@@ -17,8 +17,8 @@ export async function hostLink(base:string,handler:(q:any)=>Promise<any>,onState
     if(m.kind!=='query'||!Number.isSafeInteger(m.n))return
     let value
     try{
-      if(!q||!['list','read','input','files'].includes(q.op)||JSON.stringify(q).length>8192)throw Error()
-      if(q.op!=='list'&&(typeof q.id!=='string'||!q.id))throw Error()
+      if(!q||!['list','read','input','files','projects','history','resume','focus'].includes(q.op)||JSON.stringify(q).length>8192)throw Error()
+      if(q.op!=='list'&&q.op!=='projects'&&(typeof q.id!=='string'||!q.id))throw Error()
       if(q.op==='files'&&(typeof q.folder!=='string'||!Number.isSafeInteger(q.start)||q.start<0))throw Error()
       if(q.op==='read'&&(!Number.isSafeInteger(q.after)||q.after<0))throw Error()
       if(q.op==='input'&&(!Number.isSafeInteger(q.event)||q.event<1||typeof q.grant!=='string'||!q.grant||

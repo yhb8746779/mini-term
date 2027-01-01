@@ -117,6 +117,7 @@ pub fn run() {
             remote_live_ptys,
             remote_relay_token,
             remote_files::remote_directory,
+            remote_files::remote_history,
             pty::create_pty,
             pty::write_pty,
             pty::resize_pty,

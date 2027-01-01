@@ -26,3 +26,18 @@ dialog{background:#132233;color:#e5f1fb;border-radius:20px;border:1px solid #355
 .phone{max-width:940px}.phone .welcome{margin:6dvh auto;max-width:460px;gap:14px;padding:24px;background:linear-gradient(150deg,#192c3c,#101c2a);border:1px solid #30495c;border-radius:20px}
 .welcome h1,.welcome p{margin:0}.welcome h1{font-size:25px}.welcome p{line-height:1.8;color:#d7e4ea}.welcome small{line-height:1.7}.welcome button,.phone form button{background:#80e4ca;color:#102627;font-weight:650}.welcome input,.phone form input{background:#0a1119;color:#e1edf9;border:1px solid #385062}.phone header a{padding:12px 6px}
 @media(max-width:430px){.phone header{gap:5px}.phone header strong{font-size:13px}.phone header span{font-size:11px}.phone header a{font-size:12px}.phone header button{font-size:12px}.phone .welcome{margin:12px 0;padding:18px}.phone .welcome h1{font-size:23px}}
+
+.phone .choose-chat{width:100%;margin-bottom:10px;background:#162b36;border:1px solid #34515f;color:#a0e6da;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:14px;font-size:15px}
+.conversations{max-height:91dvh;width:min(96vw,560px);padding:16px;border-radius:18px}
+.conversations .switcher,.conversations .filters{display:flex;gap:6px;margin:12px 0}
+.conversations .filters:empty{display:none}
+.conversations input{width:100%;min-width:0;background:#0c1822;border:1px solid #395265;color:inherit}
+.conversations button[aria-pressed=true]{background:#88dfcb;color:#0c2b2c;border-color:transparent;font-weight:600}
+.conversations .filters button{font-size:13px;min-height:36px}
+.conversations>small{display:block;margin:10px 0;line-height:1.6}
+.conversation-list{height:49dvh;overflow:auto;overscroll-behavior:contain}
+.conversation-list button{display:block;width:100%;padding:13px 10px;background:transparent;border:0;border-bottom:1px solid #2a404f;text-align:left;overflow-wrap:anywhere}
+.conversation-list button[aria-current]{background:#1c4247}
+.conversation-list small{display:block;margin-top:6px;color:#9db7ca}
+.conversation-list strong{font-size:15px;font-weight:550}
+.conversation-list button:active{background:#325563}
