@@ -41,3 +41,31 @@ test('copy a frozen range or all; leave selection for native copy when clipboard
  panel.dispose()
  assert.equal(area.value,'')
 })
+
+import {directSelection} from './outputCopy.ts'
+test('long press protects the reply before selection begins and resumes after deselection',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ globalThis.document=new EventTarget()
+ const output=new EventTarget()
+ const node={}
+ output.contains=n=>n===node
+ let selection=null
+ globalThis.window={getSelection:()=>selection}
+ t.after(()=>{delete globalThis.window;delete globalThis.document})
+ let refreshes=0
+ const handle=directSelection(output,()=>refreshes++)
+ output.dispatchEvent(new Event('touchstart'))
+ assert.ok(handle.held())
+ output.dispatchEvent(new Event('touchend'))
+ selection={isCollapsed:false,anchorNode:node,focusNode:node,toString:()=>'部分回答'}
+ t.mock.timers.tick(300)
+ assert.equal(refreshes,0)
+ assert.ok(handle.held())
+ selection=null
+ document.dispatchEvent(new Event('selectionchange'))
+ assert.equal(handle.held(),false)
+ assert.equal(refreshes,1)
+ handle.dispose()
+ document.dispatchEvent(new Event('selectionchange'))
+ assert.equal(refreshes,1)
+})

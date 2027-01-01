@@ -1,4 +1,4 @@
-import {copyPanel,outputText,selectedText} from './outputCopy'
+import {copyPanel,outputText,selectedText,directSelection} from './outputCopy'
 import {flattenDraft} from './draft'
 import {agyrMenu} from './agyrMenu'
 import {shellTabs,groupId,activity,type Live} from './shellTabs'
@@ -103,7 +103,7 @@ class View {
   resize?:ResizeObserver
   latest?:HTMLPreElement
   copier?:ReturnType<typeof copyPanel>
-  selectionChanged=()=>{if(this.latest&&!this.latest.hidden&&!selectedText(this.latest))this.refreshText()}
+  selection?:ReturnType<typeof directSelection>
   request=0
   menu?:HTMLElement
   menuList?:HTMLElement
@@ -150,7 +150,7 @@ class View {
   refreshText(){
     if(!this.latest||this.latest.hidden)return
     const el=this.latest
-    if(selectedText(el))return
+    if(this.selection?.held())return
     const value=outputText(this.term.buffer.active)||'等待终端输出…'
     if(value===el.textContent)return
     const end=el.scrollHeight-el.clientHeight-el.scrollTop<12
@@ -236,13 +236,13 @@ class View {
       const output=this.latest=element('pre',this.root)
       this.screen.after(output)
       output.className='latest-output'
-      output.hidden=true
-      document.addEventListener('selectionchange',this.selectionChanged)
+      this.screen.hidden=true
+      this.selection=directSelection(output,()=>this.refreshText())
       const copier=this.copier=copyPanel()
-      const toggle=button(this.controls,'换行阅读',()=>{
+      const toggle=button(this.controls,'终端视图',()=>{
         output.hidden=!output.hidden
         this.screen.hidden=!output.hidden
-        toggle.textContent=output.hidden?'换行阅读':'终端视图'
+        toggle.textContent=output.hidden?'文字视图':'终端视图'
         this.refreshText()
         this.bottom()
       })
@@ -398,7 +398,7 @@ class View {
     this.lock()
     this.resize?.disconnect()
     this.picker?.dispose()
-    document.removeEventListener('selectionchange',this.selectionChanged)
+    this.selection?.dispose()
     this.copier?.dispose()
     this.term.dispose()
     this.root.remove()
@@ -433,7 +433,7 @@ async function poll(){
       linked=new Set(list.filter(p=>p.sync).map(p=>p.id))
       const current=list.find(p=>p.sync&&p.current)
       const view=views.get(selected)
-      if(current&&selected!==current.id&&!focusing&&!view?.busy&&!view?.draft.value&&!(view?.latest&&selectedText(view.latest))&&
+      if(current&&selected!==current.id&&!focusing&&!view?.busy&&!view?.draft.value&&!view?.selection?.held()&&
         !document.querySelector('dialog[open]')){
         selected=current.id
         rememberPane()

@@ -91,19 +91,19 @@ export function shellTabs(trigger:HTMLButtonElement,pick:(id:string)=>void,
     }
   }
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)save.click()}
-  let start:{x:number;y:number;id:string}|undefined
+  let start:{x:number;y:number;id:string;time:number}|undefined
   document.addEventListener('touchstart',e=>{
     start=undefined
     const target=e.target as Element
     if(e.touches.length!==1||!target.closest('section>b,.latest-output,.choose-chat'))return
     const t=e.touches[0]
     if(t.clientX<22||t.clientX>innerWidth-22)return
-    start={x:t.clientX,y:t.clientY,id:chosen}
+    start={x:t.clientX,y:t.clientY,id:chosen,time:e.timeStamp}
   },{passive:true})
   document.addEventListener('touchcancel',()=>{start=undefined})
   document.addEventListener('touchend',e=>{
     const from=start;start=undefined
-    if(!from||from.id!==chosen||e.touches.length||window.getSelection()?.isCollapsed===false)return
+    if(!from||from.id!==chosen||e.timeStamp-from.time>400||e.touches.length||window.getSelection()?.isCollapsed===false)return
     const t=e.changedTouches[0]
     const step=swipeStep(t.clientX-from.x,t.clientY-from.y)
     if(!step)return

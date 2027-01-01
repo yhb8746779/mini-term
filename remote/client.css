@@ -59,7 +59,8 @@ dialog{background:#132233;color:#e5f1fb;border-radius:20px;border:1px solid #355
 .shell-strip [data-state=waiting] i{background:#ffbf63}
 .shell-strip [data-state=error] i{background:#ff7777}
 .phone .shell-edit{padding-inline:10px;color:#9ed6d8}
-.phone section>b,.phone .latest-output{touch-action:pan-y pinch-zoom}
+.phone section>b{touch-action:pan-y pinch-zoom}
+.phone .latest-output{touch-action:auto;font-size:15px;line-height:1.6}
 .phone section>b{padding-block:6px;user-select:none}
 .shell-rename[open]{display:grid;gap:14px;max-width:390px}
 .shell-rename input{min-width:0;width:100%;color:inherit;background:#0a1119;border:1px solid #385062}

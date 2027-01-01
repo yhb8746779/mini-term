@@ -70,3 +70,28 @@ export function copyPanel(){
     dispose(){modal.close();modal.remove()}
   }
 }
+
+// A long press starts before the browser creates its selection. Keep the text
+// nodes stable during that gap and while the selection handles are moving.
+export function directSelection(output:HTMLElement,refresh:()=>void){
+  let pressing=false
+  let timer:ReturnType<typeof setTimeout>|undefined
+  const held=()=>!output.hidden&&(pressing||!!selectedText(output))
+  const start=()=>{clearTimeout(timer);pressing=true}
+  const end=()=>{
+    clearTimeout(timer)
+    timer=setTimeout(()=>{pressing=false;if(!held())refresh()},240)
+  }
+  const changed=()=>{if(!output.hidden&&!held())refresh()}
+  output.addEventListener('touchstart',start,{passive:true})
+  output.addEventListener('touchend',end,{passive:true})
+  output.addEventListener('touchcancel',end,{passive:true})
+  document.addEventListener('selectionchange',changed)
+  return {held,dispose(){
+    clearTimeout(timer)
+    output.removeEventListener('touchstart',start)
+    output.removeEventListener('touchend',end)
+    output.removeEventListener('touchcancel',end)
+    document.removeEventListener('selectionchange',changed)
+  }}
+}
