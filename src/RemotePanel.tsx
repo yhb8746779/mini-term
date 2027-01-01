@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -171,10 +171,33 @@ export function RemotePanel() {
     }
   }
 
-  return <aside style={{position:'fixed',right:12,bottom:12,zIndex:5000,color:'#e4edf7',
-    background:'#162331',borderRadius:10,padding:10,fontSize:13,maxHeight:'85vh',overflow:'auto'}}>
-    <button onClick={()=>setOpen(!open)}>手机共享 · {labels[status] ?? status} {open?'▾':'▴'}</button>
-    {open && <div style={{width:350,display:'grid',gap:10,paddingTop:10}}>
+  const anchor = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if (!open) {confirmTravel(''); return;}
+    const outside=(e:PointerEvent)=>{if(!anchor.current?.contains(e.target as Node))setOpen(false)};
+    const escape=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(false)}
+    };
+    document.addEventListener('pointerdown',outside,true);
+    document.addEventListener('keydown',escape,true);
+    return ()=>{
+      document.removeEventListener('pointerdown',outside,true);
+      document.removeEventListener('keydown',escape,true);
+    };
+  },[open]);
+
+  return <div ref={anchor} className="remote-anchor">
+    <button className="remote-trigger" aria-expanded={open} aria-controls="remote-controls"
+      title={labels[status] ?? status} onClick={()=>setOpen(!open)}>
+      <svg width="12" height="14" viewBox="0 0 12 16" fill="none" stroke="currentColor" aria-hidden="true">
+        <rect x="1.5" y="1" width="9" height="14" rx="2"/><path d="M5 12.5h2"/>
+      </svg>
+      手机共享
+      {status!=='closed' && <i className={status==='connected'?'live':''}/>}
+    </button>
+    {open && <div id="remote-controls" className="remote-controls" role="region" aria-label="手机共享">
+      <div className="remote-heading"><strong>手机共享</strong><small>{labels[status] ?? status}</small>
+        <button aria-label="收起共享面板" onClick={()=>setOpen(false)}>×</button></div>
       {status==='closed' ? <button onClick={start}>开启配对</button> :
         <button onClick={()=>{stop();update();}}>关闭连接并撤销全部共享</button>}
       {link && status==='waiting' && <>
@@ -187,7 +210,7 @@ export function RemotePanel() {
       {list.map(row=>{
         const s = sessions.get(row.ptyId);
         if (!s || s.id!==row.id) return null;
-        return <div key={s.id} style={{borderTop:'1px solid #415366',paddingTop:8}}>
+        return <div key={s.id} style={{borderTop:'1px solid var(--border-strong)',paddingTop:8}}>
           <div>{row.project} / {row.directory} · {row.tab} · 分屏 {row.split} · {row.pane}</div>
           <small>{row.agent} · PID {row.pid} · {s.online?'手机查看中':s.shared?'只读共享':'未共享'}</small>
           <div style={{display:'flex',flexWrap:'wrap',gap:12,marginTop:6}}>
@@ -209,7 +232,7 @@ export function RemotePanel() {
             }}>{s.files?'停止文件选择':'允许选择项目文件'}</button>}
             {s.shared && status==='connected' && !s.travel && <button onClick={()=>confirmTravel(s.id)}>外出授权 4 小时</button>}
             {s.shared && status==='connected' && travelConfirm===s.id && <div>
-              <p>手机能以当前 Mac 用户身份操作此终端。仅在确认手机由你持有且输入行已清空时授权。同一页面断线可恢复，本地输入或暂停共享立即取消。</p>
+              <p>手机能以当前 Mac 用户身份操作此终端。仅在确认手机由你持有且输入行已清空时授权。同一浏览器重连可恢复，本地输入或暂停共享立即取消。</p>
               <button onClick={()=>{if(!s.allowTravel())setNote('本机输入中，请稍后重试');confirmTravel('')}}>确认允许 4 小时</button>
               <button onClick={()=>confirmTravel('')}>取消</button>
             </div>}
@@ -217,5 +240,5 @@ export function RemotePanel() {
         </div>;
       })}
     </div>}
-  </aside>;
+  </div>;
 }

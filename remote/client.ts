@@ -1,5 +1,6 @@
 import {createPicker} from './filePicker'
-import { phoneLink } from './channel'
+import {pairing} from './pairing'
+import { phoneLink, newPairing } from './channel'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import './client.css'
@@ -25,6 +26,12 @@ history.replaceState(null,'',location.pathname)
 let wire:Awaited<ReturnType<typeof phoneLink>>|undefined
 let mac=false
 let selected=''
+let stopped=false
+let saved=false
+const paneKey='miniterm-last-pane'
+function rememberPane(){
+  try{if(selected&&wire&&saved)localStorage.setItem(paneKey,wire.identity.room+'.'+selected)}catch{}
+}
 const header=element('header',document.body)
 element('strong',header,'MiniTerm Remote')
 const status=element('span',header,'配对中')
@@ -178,6 +185,7 @@ class View {
 
 selector.onchange=()=>{
   selected=selector.value
+  rememberPane()
   for(const view of views.values()) view.dispose()
 }
 function offline(){
@@ -189,7 +197,8 @@ async function poll(){
   try {
     if (!navigator.onLine || (remote&&(document.hidden||!wire?.connected()))) throw Error()
     const list=await rpc<Pane[]>('list')
-    if(!list.some(p=>p.id===selected)) selected=list[0]?.id??''
+    if(stopped)return
+    if(list.length&&!list.some(p=>p.id===selected)){selected=list[0].id;rememberPane()}
     if(!mac){
       const options=list.map(p=>new Option(
         [p.project,p.directory,p.tab,'分屏 '+p.split,p.agent,p.writable?'可输入':'只读'].join(' · '),p.id))
@@ -204,23 +213,32 @@ async function poll(){
       if(!views.has(p.id)) views.set(p.id,new View(p))
       return views.get(p.id)!.update(p)
     }))
-    status.textContent=remote?'已连接 · 加密传输':(mac?'Mac':'手机')+' · 已连接 · 本机测试'
-  } catch {offline()}
-  setTimeout(poll,document.hidden?1800:300)
+    status.textContent=remote?(saved?'已连接 · 已记住此设备':'已连接 · 仅当前页面'):(mac?'Mac':'手机')+' · 已连接 · 本机测试'
+  } catch {if(!stopped)offline()}
+  if(!stopped)setTimeout(poll,document.hidden?800:300)
 }
 async function join(){
   selector.hidden=true
   document.body.classList.add('phone')
   status.textContent='正在连接'
-  const back=element('a',header,'项目看板');back.href='/';back.target='_blank';back.rel='noopener'
-  if(!key){
+  const back=element('a',header,'项目看板');back.href='/';back.rel='noopener'
+  const previous=await pairing().catch(()=>undefined)
+  if(previous&&(!key||key.split('.')[0]===previous.room)){
+    key=''
+    saved=true
+    try{
+      const [room,pane]=(localStorage.getItem(paneKey)||'').split('.')
+      if(room===previous.room)selected=pane||''
+    }catch{}
+  }
+  if(!key&&!previous){
     status.textContent='尚未配对'
     const welcome=element('section',grid)
     welcome.className='welcome'
     empty.hidden=true;selector.hidden=true
-    element('small',welcome,'MINITERM　/　REMOTE LAB')
+    element('small',welcome,'MINITERM　/　REMOTE')
     element('h1',welcome,'连接 Mac 上的终端')
-    element('p',welcome,'1　打开 MiniTerm Remote Lab，点击右下角「手机共享」，选择「开启配对」。')
+    element('p',welcome,'1　打开 Mini-Term，点击右下角「手机共享」，选择「开启配对」。')
     element('p',welcome,'2　用手机相机扫描二维码，或在下方粘贴 Mac 生成的配对链接。')
     element('p',welcome,'3　在 Mac 选择共享的分屏。默认只读，需要输入时另行授权。')
     const field=element('input',welcome)
@@ -235,13 +253,13 @@ async function join(){
         void join().catch(()=>{status.textContent='请重新配对'})
       }catch{msg.textContent='链接无效。请从 Mac 的手机共享面板重新复制。'}
     }
-    element('small',welcome,'配对链接仅供本人使用。切换其他应用时请保留本页，刷新或关闭后需要重新配对。')
+    element('small',welcome,'配对链接仅供本人使用。本次共享期间，此浏览器会记住配对，最长 8 小时。仅在自己的手机上使用。')
     return
   }
   const auth=async(path:string,body:object)=>fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
   if(!(await auth('projects',{})).ok){
     status.textContent='请先登录'
-    empty.textContent='请使用看板密码登录，配对链接仅在本页保留。'
+    empty.textContent='请使用看板密码登录，配对成功后本机最长记住 8 小时。'
     const form=element('form',document.body)
     const pass=element('input',form);pass.type='password';pass.placeholder='看板密码';pass.autocomplete='current-password'
     element('button',form,'登录并连接')
@@ -255,25 +273,64 @@ async function join(){
     }})
   }
   empty.textContent='等待 Mac 开启共享'
+  const identity=key?await newPairing(key):previous!
+  key=''
+  const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('miniterm-remote-v1'):null
+  const forget=element('button',header,'忘记配对')
+  const expiry=setTimeout(()=>void clearPair(),Math.max(0,identity.expires-Date.now()))
+  function stop(){
+    stopped=true;clearTimeout(expiry);bus?.close();wire?.close()
+    for(const view of views.values())view.dispose()
+    selector.hidden=true
+  }
+  async function clearPair(){
+    bus?.postMessage('logout')
+    stop()
+    try{localStorage.removeItem(paneKey)}catch{}
+    await pairing(null).catch(()=>{})
+    location.replace('/terminal/')
+  }
+  forget.onclick=()=>{if(confirm('清除本机配对后，需要在 Mac 重新开启配对。确定继续？'))void clearPair()}
+  if(bus){
+    bus.onmessage=e=>{
+      if(e.data==='logout'){stop();location.replace('/');return}
+      if(e.data!==identity.room)return
+      stop();forget.remove()
+      status.textContent='已在其他页面打开'
+      empty.hidden=false;empty.textContent=''
+      element('button',empty,'在本页继续').onclick=()=>location.reload()
+    }
+    bus.postMessage(identity.room)
+  }
   let seen=false
-  wire=await phoneLink(location.origin,key,s=>{
-    if(s==='connected')seen=true
-    if(s!=='connected')offline()
+  wire=await phoneLink(location.origin,identity,s=>{
+    if(stopped)return
+    if(s==='connected'){
+      seen=true
+      if(!saved)void pairing(identity).then(()=>{saved=true;rememberPane()}).catch(()=>{})
+    }else offline()
     if(s==='waiting')status.textContent='等待电脑连接'
-    if(s==='disconnected')status.textContent='重连中 · 只读'
+    if(s==='disconnected')status.textContent='正在恢复连接'
   })
   const check=setTimeout(()=>{
-    if(!seen){wire?.close();empty.textContent='未能连接，请在 Mac 关闭当前配对并重新扫码。'}
-  },300000)
-  key=''
-  const stop=element('button',header,'断开')
-  stop.onclick=()=>{wire?.close();location.replace('/')}
-  window.addEventListener('pagehide',()=>{clearTimeout(check);wire?.close();for(const view of views.values())view.dispose()})
+    if(!seen&&!stopped)empty.textContent='正在等待 Mac。若电脑已关闭共享或已重启，请在 Mac 重新开启配对并扫码。'
+  },15000)
+  window.addEventListener('pagehide',()=>{clearTimeout(check);stop()})
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)offline()})
+  function resume(){
+    if(stopped||document.hidden)return
+    if(Date.now()>=identity.expires){void clearPair();return}
+    wire?.wake()
+  }
+  window.addEventListener('online',resume)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)offline();else resume()})
   poll()
 }
-if(remote)join().catch(()=>{status.textContent='连接失败，请重新扫码'})
+if(remote)window.addEventListener('hashchange',()=>{
+  if(/^#[\w-]{32}\.[\w-]{43}$/.test(location.hash))location.reload()
+})
+if(remote)join().catch(()=>{status.textContent='连接失败，请检查网络'
+  element('button',header,'重试').onclick=()=>location.reload()})
 else rpc<{role:string;key:string}>('pair').then(session=>{
   key=session.key
   mac=session.role==='mac'

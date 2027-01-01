@@ -37,11 +37,3 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <App />
   </React.StrictMode>
 );
-
-if (import.meta.env.VITE_MINITERM_REMOTE !== '0' && '__TAURI_INTERNALS__' in window) {
-  void import('@tauri-apps/api/core').then(async ({ invoke }) => {
-    if (!await invoke<boolean>('remote_available')) return;
-    const { RemotePanel } = await import('./RemotePanel');
-    ReactDOM.createRoot(document.body.appendChild(document.createElement('div'))).render(<RemotePanel />);
-  }).catch(() => console.warn('MiniTerm Remote unavailable'));
-}

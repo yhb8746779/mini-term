@@ -28,6 +28,17 @@ const DEBUG_ONLY_RENDER_ACTIVE_TERMINAL = false;
 
 export function App() {
   const [configLoaded, setConfigLoaded] = useState(false);
+  const [RemotePanel, setRemotePanel] = useState<React.ComponentType | null>(null);
+  useEffect(() => {
+    if (import.meta.env.VITE_MINITERM_REMOTE === '0' || !('__TAURI_INTERNALS__' in window)) return;
+    let active = true;
+    void invoke<boolean>('remote_available').then(async available => {
+      if (!available || !active) return;
+      const panel = await import('./RemotePanel');
+      if (active) setRemotePanel(() => panel.RemotePanel);
+    }).catch(() => console.warn('MiniTerm Remote unavailable'));
+    return () => { active = false; };
+  }, []);
   const [configOpen, setConfigOpen] = useState(false);
   const [configInitialPage, setConfigInitialPage] = useState<'terminal' | 'system' | 'hook' | 'shortcuts' | 'diagnostics' | 'about'>('terminal');
   const [currentVersion, setCurrentVersion] = useState('');
@@ -327,6 +338,7 @@ export function App() {
             setConfigInitialPage('terminal');
             setConfigOpen(true);
           }}>设置</span>
+          {RemotePanel && <RemotePanel />}
         </div>
         <div className="flex-1" />
         {configLoaded && (config.sshImageBridges?.length ?? 0) > 0 && (

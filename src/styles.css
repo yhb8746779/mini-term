@@ -566,3 +566,26 @@ html, body, #root {
 :root[data-theme="light"] .ctx-menu {
   background: rgba(255, 255, 255, 0.85);
 }
+
+.remote-anchor { position: relative; -webkit-app-region: no-drag; }
+.remote-trigger { display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.remote-trigger:hover, .remote-trigger[aria-expanded=true] { color: var(--text-primary); }
+.remote-trigger i { width: 6px; height: 6px; border-radius: 50%; background: var(--color-warning); }
+.remote-trigger i.live { background: var(--color-success); }
+.remote-controls {
+  position: absolute; z-index: 5000; top: calc(100% + 11px); left: -12px;
+  width: min(370px, calc(100vw - 24px)); max-height: calc(100vh - 60px);
+  overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  display: grid; gap: 10px; padding: 14px; font-size: 13px; line-height: 1.5;
+  background: var(--bg-elevated); border: 1px solid var(--border-strong);
+  color: var(--text-primary); border-radius: 12px; box-shadow: 0 10px 32px #0005;
+}
+.remote-controls small { color: var(--text-secondary); font-size: 12px; }
+.remote-controls img { margin: auto; border-radius: 5px; }
+.remote-controls button { background: var(--bg-overlay); border: 1px solid var(--border-strong);
+  border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+.remote-controls button:hover:enabled { color: var(--accent); border-color: var(--accent); }
+.remote-controls button:disabled { opacity: .45; cursor: default; }
+.remote-heading { display: flex; align-items: center; gap: 8px; }
+.remote-heading button { margin-left: auto; padding: 0 6px; font-size: 16px; }
+@media(max-width: 800px) { .remote-controls { position: fixed; left: 12px; top: 43px; } }

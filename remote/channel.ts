@@ -1,3 +1,4 @@
+import type {Pairing} from './pairing'
 // One independent link per explicit share. Only the random room name goes to the
 // relay. The fragment key stays on the two devices. A new challenge is required
 // on every reconnect. Never store or replay terminal input.
@@ -13,17 +14,17 @@ async function importSecret(secret:string) {
 }
 type Role='mac'|'phone'
 type Message={kind:string; nonce?:string; peer?:string; n?:number; req?:any; value?:any}
-export async function channel(base:string,role:Role,room:string,secret:string,
-  state:(s:string)=>void,receive:(msg:Message)=>Promise<void>,auth=""){
+export async function channel(base:string,role:Role,room:string,secret:string|CryptoKey,
+  state:(s:string)=>void,receive:(msg:Message)=>Promise<void>,auth="",identity?:Pairing){
   if(!/^[\w-]{32}$/.test(room))throw Error('invalid room')
-  const key=await importSecret(secret)
+  const key=typeof secret==='string'?await importSecret(secret):secret
   const endpoint=new URL('/terminal/link',base)
   if(endpoint.protocol!=='https:' && endpoint.hostname!=='127.0.0.1')throw Error('HTTPS required')
   endpoint.protocol=endpoint.protocol==='https:'?'wss:':'ws:'
   const other=role==='mac'?'phone':'mac'
   const aad=(r:Role)=>encoder.encode('miniterm-v1/'+room+'/'+r)
-  const device=random()
-  let socket:WebSocket|undefined,closed=false,paired='',ready=false,epoch=0,last=0
+  const device=identity?.device??random()
+  let socket:WebSocket|undefined,closed=false,paired=identity?.peer??'',ready=false,epoch=0,last=0
   let challenge='',remote='',tx=0,rx=0,lastConnect=0,retry=500
   let queue=Promise.resolve(),out=Promise.resolve()
   function send(m:Message,control=false){
@@ -47,8 +48,9 @@ export async function channel(base:string,role:Role,room:string,secret:string,
   function connect(){
     if(closed)return
     const s=socket=new WebSocket(endpoint)
+    last=performance.now()
     s.binaryType='arraybuffer'
-    s.onopen=()=>{s.send(JSON.stringify({role,room,auth}));last=performance.now()}
+    s.onopen=()=>{if(s!==socket||closed)return s.close();s.send(JSON.stringify({role,room,auth}));last=performance.now()}
     s.onmessage=e=>{
       if(s!==socket||closed)return
       if(typeof e.data==='string'){
@@ -81,7 +83,7 @@ export async function channel(base:string,role:Role,room:string,secret:string,
           if(role==='mac'&&m.kind==='proof')await send({kind:'ok'},true)
           else if(role!=='phone'||m.kind!=='ok')throw Error('pair')
           if(generation!==epoch||closed)return
-          paired=m.device;ready=true;retry=500;state('connected');return
+          paired=m.device;if(identity)identity.peer=paired;ready=true;retry=500;state('connected');return
         }
         await receive(m)
       }).catch(()=>{if(s===socket&&generation===epoch)s.close()})
@@ -93,19 +95,28 @@ export async function channel(base:string,role:Role,room:string,secret:string,
     s.onerror=()=>s.close()
   }
   reset();connect()
+  function wake(){
+    if(closed)return
+    if(!socket||socket.readyState>=2||performance.now()-last>12000){
+      const old=socket;socket=undefined;reset();old?.close();connect()
+    }else if(socket.readyState===1)socket.send("ping")
+  }
   const timer=setInterval(()=>{
     if(closed)return
     if(socket?.readyState===3&&Date.now()>=lastConnect)connect()
+    else if(socket?.readyState===0&&performance.now()-last>15000)wake()
     else if(socket?.readyState===1){
       if(performance.now()-last>12000)socket.close()
       else socket.send('ping')
     }
   },3000)
-  return {send:(m:Message)=>send(m),connected:()=>ready,
+  return {wake,send:(m:Message)=>send(m),connected:()=>ready,
     close(){clearInterval(timer);closed=true;ready=false;epoch++;socket?.close();state('closed')}}
 }
-export async function phoneLink(base:string,code:string,state:(s:string)=>void){
-  const [room,secret]=code.split('.')
+export async function phoneLink(base:string,code:string|Pairing,state:(s:string)=>void){
+  const identity=typeof code==='string'?await newPairing(code):code
+  if(identity.expires<=Date.now())throw Error('expired')
+  const {room,key:secret}=identity
   type Pending={resolve:(v:any)=>void;reject:(e:Error)=>void;timer:number}
   const pending=new Map<number,Pending>()
   let id=0
@@ -122,12 +133,18 @@ export async function phoneLink(base:string,code:string,state:(s:string)=>void){
     pending.delete(m.n);clearTimeout(p.timer)
     if(m.value?.error)p.reject(Error(m.value.error))
     else p.resolve(m.value)
-  })
-  return {close:wire.close,connected:wire.connected,rpc:<T>(req:object)=>new Promise<T>((resolve,reject)=>{
+  },'',identity)
+  return {identity,wake:wire.wake,close:wire.close,connected:wire.connected,rpc:<T>(req:object)=>new Promise<T>((resolve,reject)=>{
     if(!wire.connected()||pending.size>8)return reject(Error('offline'))
     const n=++id
     const timer=globalThis.setTimeout(()=>{pending.delete(n);reject(Error('timeout'))},5000)
     pending.set(n,{resolve,reject,timer:Number(timer)})
     wire.send({kind:'query',n,req}).catch(e=>{clearTimeout(timer);pending.delete(n);reject(e)})
   })}
+}
+
+export async function newPairing(code:string):Promise<Pairing>{
+  if(!/^[\w-]{32}\.[\w-]{43}$/.test(code))throw Error('invalid link')
+  const [room,secret]=code.split('.')
+  return {room,key:await importSecret(secret),device:random(),expires:Date.now()+8*3600000,peer:''}
 }
