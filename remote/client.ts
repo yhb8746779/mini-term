@@ -1,3 +1,4 @@
+import {flattenDraft} from './draft'
 import {agyrMenu} from './agyrMenu'
 import {shellTabs,groupId,activity,type Live} from './shellTabs'
 import {conversations,shellLabel} from './conversations'
@@ -197,7 +198,7 @@ class View {
         this.follow=this.screen.scrollTop>=this.tailTop-5&&b.viewportY===b.baseY
       },{passive:true})
     }
-    this.draft.placeholder='发送会按回车执行，编辑命令请用「仅输入」'
+    this.draft.placeholder='换行自动合并，发送会执行，仅输入不执行'
     this.draft.value=drafts.get(p.id)||''
     this.draft.autocomplete='off'
     this.draft.spellcheck=false
@@ -278,9 +279,10 @@ class View {
       this.notice.animate?.([{opacity:0.3},{opacity:1}],{duration:350})
       return
     }
+    if(draft)data=flattenDraft(data)
     if(!data){this.notice.textContent='请先输入内容，空行请点回车';return}
     if(draft && (new TextEncoder().encode(data).length>1024 || /[\x00-\x1f\x7f]/.test(data))){
-      this.notice.textContent='请发送单行文本，最多 1024 字节。控制键请单独点击。'
+      this.notice.textContent='合并后最多 1024 字节，控制键请单独点击。'
       return
     }
     this.busy=true
