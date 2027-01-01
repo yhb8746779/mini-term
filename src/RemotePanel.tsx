@@ -114,10 +114,10 @@ function stop() {
 window.addEventListener('pagehide',stop);
 
 async function handle(q:any, token:number) {
-  if (!['list','read','input','files','projects','history','resume','focus','rename'].includes(q?.op)) return {error:'denied'};
+  if (!['list','read','input','files','projects','history','resume','new-shell','focus','rename'].includes(q?.op)) return {error:'denied'};
   if (token !== generation || status !== 'connected') return {error:'offline'};
   try {
-    if(['projects','history','resume'].includes(q.op)){
+    if(['projects','history','resume','new-shell'].includes(q.op)){
       return await historyRequest(q.op,q.id,()=>token===generation&&status==='connected',async (pty,pane)=>{
         await refresh()
         const s=sessions.get(pty)
@@ -266,14 +266,14 @@ export function RemotePanel() {
       </>}
       {historyAvailable()?<button onClick={()=>{endHistory();update()}}>撤销外出恢复并停止自动共享</button>:
         status==='connected' && <div>
-          <strong>外出恢复 · 4 小时</strong>
+          <strong>外出恢复 · 可新建 Shell · 4 小时</strong>
           <label style={{display:'block',marginTop:8}}><input type="checkbox" checked={sync} onChange={e=>{setSync(e.target.checked);setScope('')}}/> 双端同步 · 自动共享已有和新开的终端</label>
           <div style={{display:'flex',gap:8,marginTop:6}}>
             <button onClick={()=>setScope('current')}>当前项目</button>
             <button onClick={()=>setScope('all')}>全部项目</button>
           </div>
           {scope && <div>
-            <p>允许本次配对的手机查看{scope==='all'?'全部已登记项目':'当前项目'}的历史标题、恢复对话并操作新终端。手机可用你的 Mac 账号执行命令。{sync?'此范围内的终端均可查看并输入，两端会跟随切换。':'不会共享其他终端。'}</p>
+            <p>允许本次配对的手机查看{scope==='all'?'全部已登记项目':'当前项目'}的历史标题、恢复对话、新建并操作 zsh 终端。手机可用你的 Mac 账号执行命令。{sync?'此范围内的终端均可查看并输入，两端会跟随切换。':'不会共享其他终端。'}</p>
             <button onClick={()=>{
               if(status==='connected'&&!permitHistory(scope==='current',sync))setNote('请先在 Mac 选择项目')
               setScope('');update()

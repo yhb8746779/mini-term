@@ -43,7 +43,9 @@ test('paired lease, exact choice, single creation, desktop handover and revocati
  globalThis.window=globalThis
  globalThis.fixture={genId:randomUUID,useAppStore:{getState:()=>state,setState:s=>Object.assign(state,s)},invoke:async(op,args)=>{
    if(op==='remote_history'){assert.equal(args.projectId,'p');return [record]}
-   assert.equal(op,'create_pty');assert.equal(args.args.at(-1),record.sid);assert.equal(args.cwd,record.cwd)
+   assert.equal(op,'create_pty');assert.equal(args.cwd,record.cwd)
+   if(args.args.length===1){assert.deepEqual(args,{shell:'/bin/zsh',args:['--login'],cwd:'/demo'});creates++;return 42}
+   assert.equal(args.args.at(-1),record.sid)
    creates++;return 42
  }}
  const api=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'))
@@ -56,7 +58,25 @@ test('paired lease, exact choice, single creation, desktop handover and revocati
  })
  assert.equal((await request('projects')).error,'disabled')
  api.permitHistory(true)
- assert.equal((await request('projects')).length,1)
+ const projects=await request('projects')
+ assert.equal(projects.length,1)
+ const ticket=projects[0].ticket
+ assert.ok(ticket)
+ assert.equal((await request('new-shell','p')).error,'missing')
+ assert.equal((await request('new-shell','/other')).error,'missing')
+ assert.equal((await request('new-shell',ticket)).id,pane.id)
+ assert.equal((await request('new-shell',ticket)).error,'missing')
+ assert.equal(creates,1)
+ assert.equal(state.projectStates.get('p').tabs.length,1)
+ assert.ok(pane.shared&&pane.travel)
+ const stale=(await request('projects'))[0].ticket
+ api.endHistory()
+ assert.equal((await request('new-shell',stale)).error,'disabled')
+ assert.equal(pane.shared,false)
+ api.permitHistory(true)
+ assert.equal((await request('new-shell',stale)).error,'missing')
+ pane=undefined
+ creates=0
  assert.equal((await request('history','q')).error,'missing')
  const [row]=await request('history','p')
  assert.equal((await request('resume',record.sid)).error,'missing')

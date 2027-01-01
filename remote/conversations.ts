@@ -2,7 +2,7 @@ import {agentName,groupByProject,groupId,tabLabels,type Live} from './shellTabs'
 export function shellLabel(p:Pick<Live,'agent'|'pane'|'pid'>){
   return agentName(p)+' · PID '+p.pid
 }
-type Project={id:string;name:string;folder:string}
+type Project={ticket?:string;id:string;name:string;folder:string}
 type History={id:string;title:string;folder:string;agent:string;time:number;short:string}
 function add<K extends keyof HTMLElementTagNameMap>(parent:HTMLElement,tag:K,text=''){
   const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
@@ -20,6 +20,11 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
   const tabs=add(modal,'div');tabs.className='switcher'
   const active=add(tabs,'button','正在共享')
   const browse=add(tabs,'button','恢复历史')
+  const create=add(tabs,'button','新建 Shell')
+  const shortcut=add(document.body,'button','＋')
+  shortcut.className='shell-add'
+  shortcut.title='新建 Shell';shortcut.setAttribute('aria-label','新建 Shell')
+  trigger.after(shortcut)
   const search=add(modal,'input');search.type='search';search.placeholder='搜索项目名、文件夹、对话标题'
   const filters=add(modal,'div');filters.className='filters'
   const note=add(modal,'small')
@@ -61,6 +66,34 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
           }finally{pending=false}
         }
       }
+    }else if(mode==='new'){
+      note.textContent='选择项目，在 Mac 上新建并共享 zsh。'
+      for(const p of projects){
+        if(!match(search.value,p.name,p.folder))continue
+        row(p.name,p.folder+'  ·  新建 zsh').onclick=()=>confirmShell(p)
+      }
+    }else if(mode==='confirm'){
+      if(!project?.ticket){note.textContent='新建终端需要 Mac 版 0.2.69 或更高版本，请更新并重新打开 Mini-Term。';return}
+      const p=project
+      const ticket=p.ticket
+      note.textContent='将在 Mac 的项目根目录打开 zsh 并共享给本机，输入授权随本次外出授权到期。'
+      const button=row('确认新建 Shell',p.name+' · '+p.folder)
+      button.className='confirm-shell'
+      button.onclick=async()=>{
+        if(pending||!modal.open)return
+        pending=true
+        const n=version
+        button.disabled=true
+        note.textContent='正在 Mac 上启动 zsh…'
+        try{
+          const result=await rpc<{id:string}>('new-shell',ticket)
+          if(modal.open&&n===version)select(result.id,true)
+        }catch(e){
+          if(n===version)note.textContent=String(e).includes('limit')?'本次外出授权已达到启动上限。':
+            String(e).includes('io')?'无法启动，请检查项目目录和移动盘。':'未确认创建，请先查看共享项目。不会自动重试。'
+        }finally{pending=false}
+      }
+      return
     }else if(mode==='projects'){
       for(const p of projects){
         if(!match(search.value,p.name,p.folder))continue
@@ -78,15 +111,18 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
         b.onclick=()=>select(target.id)
       }
     }
-    if(!list.children.length)note.textContent=search.value?'没有匹配结果':mode==='live'?'暂无共享终端，可点「恢复历史」。':'暂无可用记录'
+    if(!list.children.length)note.textContent=search.value?'没有匹配结果':mode==='live'?'暂无共享终端，可点「新建 Shell」或「恢复历史」。':'暂无可用记录'
     list.scrollTop=0
   }
   function enter(next:string){
     mode=next;search.value='';provider='全部'
     active.setAttribute('aria-pressed',String(mode==='live'))
-    browse.setAttribute('aria-pressed',String(mode!=='live'))
-    back.hidden=mode!=='history'
-    title.textContent=mode==='history'?project!.name:'项目和对话'
+    browse.setAttribute('aria-pressed',String(mode==='projects'||mode==='history'))
+    create.setAttribute('aria-pressed',String(mode==='new'||mode==='confirm'))
+    search.hidden=mode==='confirm'
+    search.placeholder=mode==='new'?'搜索已授权项目或文件夹':'搜索项目名、文件夹、对话标题'
+    back.hidden=mode!=='history'&&mode!=='confirm'
+    title.textContent=mode==='history'?project!.name:mode==='confirm'||mode==='new'?'新建 Shell':'项目和对话'
     filters.replaceChildren();list.replaceChildren()
     note.textContent='正在读取…'
     return ++version
@@ -99,20 +135,32 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
       if(n===version){history=data;draw()}
     }catch{if(n===version)note.textContent='无法读取历史，请检查移动盘、Mac 版本和外出授权。'}
   }
-  async function showProjects(folder=''){
+  function confirmShell(p:Project){
+    project=p;enter('confirm');draw()
+  }
+  async function showProjects(folder='',newShell=false){
     projects=[]
-    const n=enter('projects')
+    const n=enter(newShell?'new':'projects')
     try{
       const data=await rpc<Project[]>('projects')
       if(n!==version)return
       projects=data
+      if(newShell){
+        const current=live.find(p=>p.id===chosen)
+        projects.sort((a,b)=>Number(b.id===current?.projectId)-Number(a.id===current?.projectId))
+        if(!projects.some(p=>p.ticket)){note.textContent='新建 Shell 需要 Mac 版 0.2.69 或更高版本，升级后请重新打开 Mini-Term。';return}
+        draw();return
+      }
       const exact=projects.filter(p=>p.folder===folder)
       if(folder&&exact.length===1)return void showHistory(exact[0])
       search.value=folder;draw()
       if(folder&&!exact.length)note.textContent='未找到已授权的同名目录，可清空搜索查看其他项目。'
-    }catch{if(n===version)note.textContent='请在 Mac 版 0.2.67 或更高版本的「手机共享」里开启「外出恢复」。'}
+    }catch{if(n===version)note.textContent='请在 Mac 的「手机共享」中选择当前项目或全部项目，确认授权 4 小时。新建 Shell 需要 0.2.69 或更高版本。'}
   }
-  back.onclick=browse.onclick=()=>{if(!pending)void showProjects()}
+  back.onclick=()=>{if(!pending)void showProjects('',mode==='confirm')}
+  browse.onclick=()=>{if(!pending)void showProjects()}
+  create.onclick=()=>{if(!pending)void showProjects('',true)}
+  shortcut.onclick=()=>{if(!pending){modal.showModal();void showProjects('',true)}}
   active.onclick=()=>{if(!pending){enter('live');draw()}}
   search.oninput=draw
   close.onclick=()=>modal.close()
@@ -122,7 +170,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
     const changed=JSON.stringify(live)!==JSON.stringify(items)
     live=items;chosen=id
     const p=items.find(p=>p.id===id)
-    trigger.textContent=p?p.project+' · '+items.filter(x=>groupId(x)===groupId(p)).length+' 个终端　⌄':'选择项目或恢复历史对话　⌄'
+    trigger.textContent=p?p.project+' · '+items.filter(x=>groupId(x)===groupId(p)).length+' 个终端　⌄':'选择项目或终端　⌄'
     active.textContent='共享项目 ('+groupByProject(items).size+')'
     if(initial){
       const folder=initial;initial='';modal.showModal();void showProjects(folder)

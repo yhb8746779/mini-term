@@ -423,7 +423,7 @@ async function join(){
       }catch{status.textContent='网络异常'}
     }})
   }
-  empty.textContent='等待 Mac 开启共享'
+  empty.textContent='暂无共享终端。已获外出授权时，点右上角「＋」即可新建 Shell。'
   const identity=key?await newPairing(key):previous!
   key=''
   const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('miniterm-remote-v1'):null
