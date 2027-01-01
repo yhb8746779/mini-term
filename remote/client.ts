@@ -1,4 +1,4 @@
-import {conversations} from './conversations'
+import {conversations,shellLabel} from './conversations'
 import {createPicker} from './filePicker'
 import {pairing} from './pairing'
 import { phoneLink, newPairing } from './channel'
@@ -254,7 +254,7 @@ class View {
   }
   async update(p:Pane){
     this.picker?.update(!!p.files)
-    this.title.textContent='分屏 '+p.split+' · PID '+p.pid+' · '+(p.writable?'可输入':p.shared?'只读':'未共享')+
+    this.title.textContent=shellLabel(p)+' · 分屏 '+p.split+' · '+(p.writable?'可输入':p.shared?'只读':'未共享')+
       (mac && p.online?' · 手机在线':'')
     this.share.textContent=p.shared?'暂停共享':'开启共享'
     this.share.dataset.op=p.shared?'pause':'share'
@@ -282,7 +282,7 @@ class View {
     }
     this.seq=frame.seq
     if(!this.busy) {
-      if(remote&&!frame.grant&&!this.notice.textContent)this.notice.textContent='当前只读，请在 Mac 的手机共享中授权输入'
+      if(remote&&!frame.grant&&!this.notice.textContent)this.notice.textContent='当前只读，请在 Mac「手机共享」找到 PID '+p.pid+' 授权输入'
       if(frame.grant&&this.notice.textContent?.startsWith('当前只读'))this.notice.textContent=''
       this.ack=this.grant===frame.grant?Math.max(this.ack,frame.ack):frame.ack
       this.grant=frame.grant
@@ -320,7 +320,7 @@ async function poll(){
       const current=list.find(p=>p.sync&&p.current)
       const view=views.get(selected)
       if(current&&selected!==current.id&&!focusing&&!view?.busy&&!view?.draft.value&&
-        (!view||document.activeElement!==view.draft)&&!document.querySelector('dialog[open]')){
+        !document.querySelector('dialog[open]')){
         selected=current.id
         rememberPane()
       }

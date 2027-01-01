@@ -1,4 +1,10 @@
-type Live={id:string;project:string;directory:string;tab:string;agent:string;split:number;pid:number;writable:boolean;pane?:string}
+type Live={current?:boolean;sync?:boolean;id:string;project:string;directory:string;tab:string;agent:string;split:number;pid:number;writable:boolean;pane?:string}
+export function shellLabel(p:{pid:number;agent:string;pane?:string}){
+  const provider=p.agent?.toLowerCase()
+  const name=provider==='antigravity'?'AGYR':provider==='codex'?'Codex':provider==='grok'?'Grok':
+    provider&&provider!=='shell'?p.agent:p.pane||'Shell'
+  return name+' · PID '+p.pid
+}
 type Project={id:string;name:string;folder:string}
 type History={id:string;title:string;folder:string;agent:string;time:number;short:string}
 function add<K extends keyof HTMLElementTagNameMap>(parent:HTMLElement,tag:K,text=''){
@@ -64,9 +70,11 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
         row(p.name,p.folder+'   ›').onclick=()=>void showHistory(p)
       }
     }else{
+      if(live.length&&!live.some(p=>p.sync))note.textContent='仅列出已共享的终端。要跟随 Mac 切换，请在「手机共享」勾选双端同步并确认项目范围。'
       for(const p of [...live].sort((a,b)=>Number(b.id===chosen)-Number(a.id===chosen))){
-        if(!match(search.value,p.project,p.directory,p.agent,p.tab,p.pane||'',String(p.pid)))continue
-        const b=row(p.project+' · '+p.tab,[p.directory,p.pane||p.agent,'分屏 '+p.split,p.writable?'可输入':'只读'].join(' · '),p.id===chosen)
+        if(!match(search.value,p.project,p.directory,p.agent,p.tab,p.pane||'',shellLabel(p)))continue
+        const b=row((p.current?'Mac 当前 · ':'')+shellLabel(p)+' · '+p.project,
+          [p.tab,p.pane,p.directory,'分屏 '+p.split,p.writable?'可输入':'只读'].filter(Boolean).join(' · '),p.id===chosen)
         b.onclick=()=>select(p.id)
       }
     }
@@ -114,7 +122,7 @@ export function conversations(trigger:HTMLButtonElement,rpc:<T>(op:string,id?:st
     const changed=JSON.stringify(live)!==JSON.stringify(items)
     live=items;chosen=id
     const p=items.find(p=>p.id===id)
-    trigger.textContent=p?p.project+' · '+p.tab+'　⌄':'选择项目或恢复历史对话　⌄'
+    trigger.textContent=p?shellLabel(p)+' · '+p.project+'　⌄':'选择项目或恢复历史对话　⌄'
     active.textContent='正在共享 ('+items.length+')'
     if(initial){
       const folder=initial;initial='';modal.showModal();void showProjects(folder)
